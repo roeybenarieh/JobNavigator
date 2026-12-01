@@ -223,7 +223,7 @@ ul.bullets li {
     <div class="entry">
       <div class="entry-row">
         <span class="entry-primary">{{ job.company }}</span>
-        <span class="entry-date">{{ job.dates }}</span>
+        <span class="entry-date">{{ job.date or job.dates or '' }}</span>
       </div>
       <div class="entry-row">
         <span class="entry-secondary">{{ job.title }}</span>

@@ -228,7 +228,7 @@ ul.bullets li::before {
     <div class="entry">
       <div class="entry-row">
         <span class="entry-primary">{{ job.title }}{% if job.company %} <span style="font-weight:400;color:#888">at</span> {{ job.company }}{% endif %}</span>
-        <span class="entry-date">{{ job.dates }}</span>
+        <span class="entry-date">{{ job.date or job.dates or '' }}</span>
       </div>
       {% if job.location %}
       <div style="font-size: 8.5pt; color: #888;">{{ job.location }}</div>
