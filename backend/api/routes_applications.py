@@ -7,12 +7,13 @@ from sqlalchemy.orm import Session
 from sqlalchemy import desc
 from backend.models.db import get_db, Application, Job, Company, utcnow, SessionLocal
 from backend.accounts.settings import get_setting, default_resume_ids
-from backend.scraper._shared.bot_wall import is_bot_wall
+from backend.scraper._shared.bot_wall import is_bot_wall, is_placeholder_page
 from backend.scraper._shared.link_kinds import job_link
 
 logger = logging.getLogger("jobnavigator.applications")
 
 _BOT_WALL_ERROR = "blocked by bot protection"
+_PLACEHOLDER_ERROR = "placeholder page, not the posting"
 
 # Statuses a board answers with when it refuses a server-side read of a posting.
 _BLOCKED_STATUSES = {401, 403, 429}
@@ -156,6 +157,36 @@ def _set_job_cache_error(job_id: str, msg: str) -> None:
         db.close()
 
 
+def _store_cached_page(job_id: str, clean_html: str, text: str, last_error: str | None, url: str) -> None:
+    """Keep a fetched page as the job's cached page, or record why there is none."""
+    from datetime import datetime, timezone
+    if is_placeholder_page(text):
+        logger.warning(f"A template or error page answered for job {job_id} ({url}), not the posting")
+        _set_job_cache_error(job_id, _PLACEHOLDER_ERROR)
+        return
+    if len(text) > 50:
+        db = SessionLocal()
+        try:
+            job = db.query(Job).filter(Job.id == job_id).first()
+            if not job:
+                return
+            job.cached_page_html = clean_html
+            job.cached_page_text = text
+            job.page_cached_at = datetime.now(timezone.utc)
+            job.cache_error = None
+            db.commit()
+            logger.info(f"Cached page for job {job_id}: {len(clean_html)} clean HTML, {len(text)} text chars")
+        except Exception as e:
+            db.rollback()
+            logger.warning(f"Failed to store cached page for job {job_id}: {e}")
+        finally:
+            db.close()
+    else:
+        msg = last_error or f"no usable content ({len(text)} chars)"
+        logger.warning(f"No usable content for job {job_id} ({url}): {msg}")
+        _set_job_cache_error(job_id, msg)
+
+
 async def _cache_job_page(job_id: str, url: str):
     """Fetch and cache the job page as clean readable HTML.
 
@@ -165,7 +196,6 @@ async def _cache_job_page(job_id: str, url: str):
     kicked off dozens of these at once, and running dozens of Chromiums at once
     is what took the container to 2.5 GB -- hence the `page_cache` gate.
     """
-    from datetime import datetime, timezone
     from backend.scraper._shared.url_safety import safe_get, assert_public_http_url_async, UnsafeURLError
     from backend.job_monitor import get_limiter
 
@@ -242,27 +272,7 @@ async def _cache_job_page(job_id: str, url: str):
             _set_job_cache_error(job_id, str(e))
             return
 
-    if len(text) > 50:
-        db = SessionLocal()
-        try:
-            job = db.query(Job).filter(Job.id == job_id).first()
-            if not job:
-                return
-            job.cached_page_html = clean_html
-            job.cached_page_text = text
-            job.page_cached_at = datetime.now(timezone.utc)
-            job.cache_error = None
-            db.commit()
-            logger.info(f"Cached page for job {job_id}: {len(clean_html)} clean HTML, {len(text)} text chars")
-        except Exception as e:
-            db.rollback()
-            logger.warning(f"Failed to store cached page for job {job_id}: {e}")
-        finally:
-            db.close()
-    else:
-        msg = last_error or f"no usable content ({len(text)} chars)"
-        logger.warning(f"No usable content for job {job_id} ({url}): {msg}")
-        _set_job_cache_error(job_id, msg)
+    _store_cached_page(job_id, clean_html, text, last_error, url)
 
 
 async def _fetch_and_store_description(job_id: str, url: str) -> None:
@@ -839,6 +849,14 @@ def delete_interview(interview_id: str, db: Session = Depends(get_db)):
     return {"deleted": True}
 
 
+def _posting_text(job) -> str:
+    """The job's cached page or description, excluding templates and errors."""
+    for text in (job.cached_page_text, job.description):
+        if (text or "").strip() and not is_placeholder_page(text):
+            return text
+    return ""
+
+
 @router.get("/{app_id}/prep")
 def prep_bundle(app_id: str, db: Session = Depends(get_db)):
     """Assemble the interview prep handover (role, résumé, posting, and the editable `prep_ask` closing question) as plain context for an external model; no LLM call happens here."""
@@ -921,7 +939,7 @@ def prep_bundle(app_id: str, db: Session = Depends(get_db)):
 
     # ── 3. the posting, plain text ───────────────────────────────────────────
     if "posting" in inc:
-        posting = ((job.cached_page_text or job.description) if job else "") or ""
+        posting = _posting_text(job) if job else ""
         add("")
         add("## The posting")
         add(posting.strip() or "[no posting text was captured]")

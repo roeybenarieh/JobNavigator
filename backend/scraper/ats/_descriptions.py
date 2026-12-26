@@ -11,7 +11,7 @@ from urllib.parse import parse_qs, urlparse
 import httpx
 from bs4 import BeautifulSoup
 
-from backend.scraper._shared.bot_wall import is_bot_wall
+from backend.scraper._shared.bot_wall import is_bot_wall, is_placeholder_page
 from backend.scraper._shared.browser import _USER_AGENT
 from backend.scraper._shared.urls import host_matches as _host_matches
 
@@ -132,6 +132,9 @@ async def _fetch_job_description(url: str, job: dict = None) -> str | None:
             tag.decompose()
         text = soup.get_text(separator="\n", strip=True)[:30_000]
         if len(text) < 100:
+            return None
+        if is_placeholder_page(text):
+            logger.info(f"A template answered instead of the posting at {url}")
             return None
         # Detect SPA garbage (JSON config blobs from JS-rendered pages): check the
         # first 500 non-title chars for a JSON object/array start.

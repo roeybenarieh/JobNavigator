@@ -999,7 +999,8 @@ async def _resolve_tailoring_jd(job, db=None) -> str:
     fetch. Callers that already own a session pass it and keep the old
     "caller commits" behaviour.
     """
-    if (job.description or "").strip():
+    from backend.scraper._shared.bot_wall import is_placeholder_page
+    if (job.description or "").strip() and not is_placeholder_page(job.description):
         return job.description
     if (job_link(job) or "").strip():
         from backend.scraper.ats._descriptions import _fetch_job_description
@@ -1011,7 +1012,8 @@ async def _resolve_tailoring_jd(job, db=None) -> str:
             else:
                 _persist_job_description(job.id, fetched)
             return fetched
-    return job.cached_page_text or ""
+    cached = job.cached_page_text or ""
+    return "" if is_placeholder_page(cached) else cached
 
 
 # Appended to the second attempt when the first reply carried no JSON: the model
