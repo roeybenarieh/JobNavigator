@@ -11,6 +11,7 @@ from sqlalchemy import func
 from sqlalchemy.exc import IntegrityError
 from backend.models.db import get_db, Company, Job, Application, ScrapeLog, is_acknowledged
 from backend.accounts.settings import default_resume_ids as _default_resume_ids
+from backend.scraper._shared.urls import clean_outbound_url
 
 logger = logging.getLogger("jobnavigator.companies")
 
@@ -732,7 +733,7 @@ async def test_scrape_company(company_id: str, db: Session = Depends(get_db)):
 
             results.append({
                 "title": j["title"],
-                "url": j["url"],
+                "url": clean_outbound_url(j["url"]),
                 "kept": kept,
                 "reason": reason,
                 "passes_company_filter": passes_company,
@@ -747,7 +748,7 @@ async def test_scrape_company(company_id: str, db: Session = Depends(get_db)):
         for r in all_rejected:
             results.append({
                 "title": r["title"],
-                "url": r["url"],
+                "url": clean_outbound_url(r["url"]),
                 "kept": False,
                 "reason": f"[Validation] {r['reason']} (via {r['selector']})",
                 "body_excluded_by": None,

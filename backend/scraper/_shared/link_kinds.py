@@ -18,6 +18,7 @@ missing from the list is added to it.
 from urllib.parse import urlparse
 
 from backend.scraper._shared.postings import _host, _is, is_employer_key, is_short_link, posting_key, unwrap
+from backend.scraper._shared.urls import clean_outbound_url
 
 DIRECT = "direct"
 BOARD = "board"
@@ -66,8 +67,9 @@ def classify(job) -> None:
 def job_link(job):
     """The link to open, fetch or cache for a job: the employer's (`apply_url`, which only ever
     holds an employer link: posting_links.employer_link and the LinkedIn lookup) when there is
-    one, else the job's own. `url` itself is never rewritten; it stays the import and dedup identity."""
+    one, else the job's own, without the tracking that names the source (urls.clean_outbound_url).
+    `url` itself is never rewritten; it stays the import and dedup identity."""
     if job is None:
         return None
     # a description fetch passes a stand-in (SimpleNamespace) that carries only `url`
-    return getattr(job, "apply_url", None) or getattr(job, "url", None)
+    return clean_outbound_url(getattr(job, "apply_url", None) or getattr(job, "url", None))

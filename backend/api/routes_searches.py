@@ -14,6 +14,7 @@ from backend.models.db import get_db, Search, ScrapeLog, Job, is_acknowledged
 from backend.accounts.settings import get_setting
 from backend.scraper import search_modes as _modes
 from backend.scraper._shared.filters import include_hit, include_pattern
+from backend.scraper._shared.urls import clean_outbound_url
 
 logger = logging.getLogger("jobnavigator.routes_searches")
 
@@ -701,7 +702,7 @@ async def test_search(search_id: str, db: Session = Depends(get_db)):
         results.append({
             "title": title,
             "company": company,
-            "url": url,
+            "url": clean_outbound_url(url),
             "source": site,
             "location": location if location != "nan" else "",
             "salary": salary,
@@ -932,7 +933,7 @@ async def _test_levelsfyi_search(search, db):
         results.append({
             "title": title,
             "company": j.get("company", ""),
-            "url": display_url,
+            "url": clean_outbound_url(display_url),
             "levelsfyi_url": j.get("url", ""),
             "source": "levels_fyi",
             "location": j.get("location", ""),

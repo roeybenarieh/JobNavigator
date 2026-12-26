@@ -9,6 +9,7 @@ from backend.models.db import get_db, Application, Job, Company, utcnow, Session
 from backend.accounts.settings import get_setting, default_resume_ids
 from backend.scraper._shared.bot_wall import is_bot_wall, is_placeholder_page
 from backend.scraper._shared.link_kinds import job_link
+from backend.scraper._shared.urls import outbound_routes, outbound_tracking, referral_params
 
 logger = logging.getLogger("jobnavigator.applications")
 
@@ -1016,6 +1017,7 @@ def _app_to_dict(a: Application, lookup=None, tailored=None, has_cover_letter=Fa
     """Serialize an Application; pass lookup={lowercase: Company} (from build_company_lookup) to populate company_canonical for alias-aware grouping, else it falls back to the raw company name. `names` ({résumé id: name}, score_keys.resume_names) is loaded once by a list caller."""
     from backend.analyzer.score_keys import display_best
     job = a.job
+    routes = outbound_routes(job.url, job.apply_url) if job else {"link": None, "options": []}
     raw = job.company if job else None
     canonical_co = (lookup or {}).get((raw or "").lower())
     return {
@@ -1035,6 +1037,10 @@ def _app_to_dict(a: Application, lookup=None, tailored=None, has_cover_letter=Fa
         "company_canonical": canonical_co.name if canonical_co else raw,
         "title": job.title if job else None,
         "url": job_link(job) if job else None,
+        "link_tracking": outbound_tracking(job.url if routes["link"] == job.url else (job.apply_url or job.url)) if job else [],
+        "link": routes["link"],
+        "link_options": routes["options"],
+        "link_referral": bool(job and (referral_params(job.url) or referral_params(job.apply_url))),
         "best_cv": display_best(job, names=names, db=_session_of(a)) if job else None,
         "short_id": job.short_id if job else None,
         # posting details the detail pane shows, so it never has to re-fetch the job

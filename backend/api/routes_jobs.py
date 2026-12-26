@@ -14,6 +14,7 @@ from backend.analyzer.location import apply_location_to_job
 from backend.job_monitor import launch_background, JobAlreadyRunningError
 # LinkedIn extension enrichment — see sources/linkedin_extension.py
 from backend.scraper._shared.link_kinds import job_link
+from backend.scraper._shared.urls import clean_outbound_url, outbound_routes, outbound_tracking, referral_params
 from backend.scraper.sources.linkedin_extension import (
     enrich as _scrape_linkedin_ids,  # noqa: F401
     _linkedin_import_progress,
@@ -1335,7 +1336,7 @@ def _also_on(db, job_ids) -> dict:
             .order_by(Job.discovered_at.asc()).all())
     out: dict = {}
     for original, source, url, location in rows:
-        entry = {"source": source, "url": url, "location": location}
+        entry = {"source": source, "url": clean_outbound_url(url), "location": location}
         if entry not in out.setdefault(original, []):
             out[original].append(entry)
     return out
@@ -1379,14 +1380,15 @@ def _job_to_dict(j: Job, tailored_resume_id=None, in_flight: list[str] | None = 
                                       j.cv_score_names, names)
     numeric_scores = [v for v in scores.values() if isinstance(v, (int, float))]
     best_score = max(numeric_scores) if numeric_scores else 0
+    routes = outbound_routes(j.url, j.apply_url)
     return {
         "id": str(j.id),
         "external_id": j.external_id,
         "company": j.company,
         "title": j.title,
-        "url": j.url,
+        "url": clean_outbound_url(j.url),
         # The employer's own posting when `url` is a job board listing (posting_links.py).
-        "apply_url": j.apply_url,
+        "apply_url": clean_outbound_url(j.apply_url),
         "posting_key": j.posting_key,
         "duplicate_of": str(j.duplicate_of) if j.duplicate_of else None,
         # Other sources that found this posting; empty for a duplicate itself.
@@ -1395,7 +1397,11 @@ def _job_to_dict(j: Job, tailored_resume_id=None, in_flight: list[str] | None = 
         "open_state": j.open_state,
         "open_reason": j.open_reason,
         "open_checked_at": j.open_checked_at.isoformat() if j.open_checked_at else None,
-        "link": job_link(j),   # the employer's link when there is one: what Open opens
+        "link": routes["link"],   # what Open takes by default (urls.outbound_routes)
+        "link_options": routes["options"],
+        "link_referral": bool(referral_params(j.url) or referral_params(j.apply_url)),
+        # the source tags that link carries (urls.outbound_tracking); the extension clears cookies by them
+        "link_tracking": outbound_tracking(j.url if routes["link"] == j.url else (j.apply_url or j.url)),
         "same_role_skipped": same_role_skipped,
         "copy_kind": j.copy_kind,
         "copy_of": copy_of,
