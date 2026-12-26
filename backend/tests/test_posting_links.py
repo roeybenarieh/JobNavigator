@@ -32,6 +32,34 @@ def test_two_spellings_of_one_greenhouse_posting_are_one_job(test_db):
     assert other.status == "new", "a different posting id is a different job"
 
 
+def test_comeet_posting_links_a_linkedin_listing_via_its_apply_url(test_db):
+    url = "https://www.comeet.com/jobs/kelatechnologies/2A.007/senior-software-engineer--base-protection/A3.D68"
+    title = "Senior Software Engineer — Base Protection"
+    direct = _job(test_db, url, company="Kela Technologies", title=title, source="direct")
+    listing = _job(test_db, "https://www.linkedin.com/jobs/view/4499876264",
+                   company="Kela Technologies", title=title, source="jobspy_linkedin",
+                   apply_url=url + "?coref=1.11.pE4_AB17")
+
+    assert direct.posting_key == listing.posting_key == "comeet:2A.007:A3.D68"
+    assert direct.status == "new" and direct.duplicate_of is None
+    assert listing.status == "ignored" and listing.duplicate_of == direct.id
+    assert listing.apply_url.endswith("?coref=1.11.pE4_AB17")
+
+
+def test_comeet_keeps_a_saved_listing_and_does_not_hide_a_different_posting(test_db):
+    url = "https://www.comeet.com/jobs/kelatechnologies/2A.007/senior-software-engineer--base-protection/A3.D68"
+    title = "Senior Software Engineer — Base Protection"
+    saved = _job(test_db, "https://www.linkedin.com/jobs/view/4499876264", company="Kela Technologies",
+                 title=title, source="jobspy_linkedin", status="saved", apply_url=url + "?coref=ref")
+    direct = _job(test_db, url, company="Kela Technologies", title=title, source="direct")
+    other = _job(test_db, url.replace("A3.D68", "A3.D69"), company="Kela Technologies",
+                 title=title, source="direct")
+
+    assert saved.status == "saved" and saved.duplicate_of is None
+    assert direct.status == "ignored" and direct.duplicate_of == saved.id
+    assert other.status == "new" and other.duplicate_of is None
+
+
 def test_copies_in_one_flush_link_to_the_first(test_db):
     a = _job(test_db, "https://jobs.citi.com/job/new-york/ach-product-lead/287/96335791200", commit=False)
     b = _job(test_db, "https://jobs.citi.com/job/-/-/287/96335791200?source=APPLICANT_SOURCE-3-354", commit=False)
@@ -281,6 +309,63 @@ def _stored(db, *jobs):
         return [_job(db, *a, **k) for a, k in jobs]
     finally:
         posting_links.find_original, posting_links.listing_copies = saved
+
+
+def test_backfill_links_existing_comeet_and_linkedin_copies(test_db):
+    from backend.accounts.context import unscoped
+    from backend.models.db import Setting
+    from backend.seed import POSTING_KEYS_MIGRATED_KEY, migrate_posting_keys
+
+    url = "https://www.comeet.com/jobs/kelatechnologies/2A.007/senior-software-engineer--base-protection/A3.D68"
+    title = "Senior Software Engineer — Base Protection"
+    listing, direct = _stored(test_db,
+        (("https://www.linkedin.com/jobs/view/4499876264",),
+         dict(company="Kela Technologies", title=title, source="jobspy_linkedin",
+              apply_url=url + "?coref=1.11.pE4_AB17", days_old=1)),
+        ((url,), dict(company="Kela Technologies", title=title, source="direct")),
+    )
+    listing.posting_key = "linkedin:4499876264"
+    direct.posting_key = None
+    test_db.query(Setting).filter(Setting.key == POSTING_KEYS_MIGRATED_KEY).delete()
+    test_db.add(Setting(key=POSTING_KEYS_MIGRATED_KEY, value="10"))
+    test_db.commit()
+
+    with unscoped():
+        out = migrate_posting_keys(test_db)
+    test_db.refresh(listing)
+    test_db.refresh(direct)
+
+    assert out["rekeyed"] == 2 and out["linked"] == 1
+    assert listing.posting_key == direct.posting_key == "comeet:2A.007:A3.D68"
+    assert sorted([listing.status, direct.status]) == ["ignored", "new"]
+    original, copy = (listing, direct) if listing.status == "new" else (direct, listing)
+    assert copy.duplicate_of == original.id
+    assert test_db.query(Job).filter(Job.id.in_([listing.id, direct.id])).count() == 2
+
+
+def test_comeet_backfill_preserves_a_saved_listing(test_db):
+    from backend.accounts.context import unscoped
+    from backend.models.db import Setting
+    from backend.seed import POSTING_KEYS_MIGRATED_KEY, migrate_posting_keys
+
+    url = "https://www.comeet.com/jobs/kelatechnologies/2A.007/senior-software-engineer--base-protection/A3.D68"
+    saved, direct = _stored(test_db,
+        (("https://www.linkedin.com/jobs/view/4499876264",),
+         dict(company="Kela Technologies", title="Engineer", status="saved", apply_url=url + "?coref=ref")),
+        ((url,), dict(company="Kela Technologies", title="Engineer", source="direct")),
+    )
+    saved.posting_key = "linkedin:4499876264"
+    direct.posting_key = None
+    test_db.query(Setting).filter(Setting.key == POSTING_KEYS_MIGRATED_KEY).delete()
+    test_db.add(Setting(key=POSTING_KEYS_MIGRATED_KEY, value="10"))
+    test_db.commit()
+
+    with unscoped():
+        migrate_posting_keys(test_db)
+    test_db.refresh(saved)
+    test_db.refresh(direct)
+    assert saved.status == "saved" and saved.saved and saved.duplicate_of is None
+    assert direct.status == "ignored" and direct.duplicate_of == saved.id
 
 
 def test_backfill_v2_unlinks_title_only_copies_and_links_proven_roles(test_db):

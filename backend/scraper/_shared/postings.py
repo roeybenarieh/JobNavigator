@@ -32,7 +32,8 @@ logger = logging.getLogger("jobnavigator.postings")
 # 8: a city named only in the text is a place word (same_role._CITIES) and a new place for a copy.
 # 9: ...a new place only when neither location names a city.
 # 10: jobs.uber.com keys as uber.com (Uber kept its ids); a job with no place is never elsewhere.
-READER_VERSION = 10
+# 11: identify Comeet postings so existing cross-source copies can be linked.
+READER_VERSION = 11
 
 _UUID = r"[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}"
 
@@ -93,6 +94,19 @@ def _greenhouse(parsed, host, seg, qs):
 def _lever(parsed, host, seg, qs):
     if _is(host, "lever.co") and len(seg) >= 2 and re.fullmatch(_UUID, seg[1]):
         return f"lever:{seg[1].lower()}"
+    return None
+
+
+def _comeet(parsed, host, seg, qs):
+    # The company and position UIDs identify a posting; slugs and referrals can change.
+    uid = r"[0-9a-fA-F]{2}\.[0-9a-fA-F]{3}"
+    if (_is(host, "comeet.com") and len(seg) >= 5 and seg[0].lower() == "jobs"
+            and re.fullmatch(uid, seg[2]) and re.fullmatch(uid, seg[4])):
+        return f"comeet:{seg[2].upper()}:{seg[4].upper()}"
+    # Comeet's embedded application form: comeet.co/jobs/<company uid>/<position uid>/apply
+    if (_is(host, "comeet.co") and len(seg) >= 3 and seg[0].lower() == "jobs"
+            and re.fullmatch(uid, seg[1]) and re.fullmatch(uid, seg[2])):
+        return f"comeet:{seg[1].upper()}:{seg[2].upper()}"
     return None
 
 
@@ -411,7 +425,7 @@ def _indeed(parsed, host, seg, qs):
     return None
 
 
-_READERS = (_greenhouse, _lever, _ashby, _workday, _icims, _oracle, _smartrecruiters, _rippling,
+_READERS = (_comeet, _greenhouse, _lever, _ashby, _workday, _icims, _oracle, _smartrecruiters, _rippling,
             _workable, _jobvite, _dayforce, _ultipro, _eightfold, _big_boards, _first_party,
             _phenom, _adp, _linkedin, _indeed, _talentbrew, _hosted_ats, _career_platforms)
 

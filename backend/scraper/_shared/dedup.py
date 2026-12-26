@@ -120,6 +120,10 @@ def _normalize_url(url: str) -> str:
     try:
         params = _get_tracking_params()
         parsed = urlparse(url)
+        host = _host_of(parsed)
+        if host == "comeet.com" or host.endswith(".comeet.com"):
+            # Comeet's referral code is not part of the posting's identity.
+            params = params | {"coref"}
         path = parsed.path
         # Strip ATS application/apply suffixes (Ashby, Lever, etc.) — case-insensitive
         # match so we don't miss /Apply or /APPLY variants, but preserve the rest.

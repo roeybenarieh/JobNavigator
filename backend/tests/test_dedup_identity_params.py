@@ -41,6 +41,19 @@ def test_tracking_params_are_still_stripped():
         assert junk not in out
 
 
+def test_comeet_coref_is_tracking_even_with_a_custom_param_list(monkeypatch):
+    monkeypatch.setattr(dedup, "_tracking_params_cache", set())
+    base = "https://www.comeet.com/jobs/kelatechnologies/2A.007/senior-software-engineer--base-protection/A3.D68"
+    referred = base + "?CoRef=1.11.pE4_AB17&language=en"
+
+    assert _normalize_url(referred) == base + "?language=en"
+    assert make_external_id("Kela", "Engineer", referred) == make_external_id(
+        "Kela", "Engineer", base + "?language=en")
+    assert _normalize_url("https://example.com/jobs/1?coref=123") == "https://example.com/jobs/1?coref=123"
+    assert _normalize_url("https://comeet.com.evil.example/jobs/1?coref=123") == \
+        "https://comeet.com.evil.example/jobs/1?coref=123"
+
+
 def test_subdomains_and_country_hosts_count_as_indeed():
     a = make_external_id("Acme", "PM", "https://uk.indeed.com/viewjob?jk=aaa")
     b = make_external_id("Acme", "PM", "https://uk.indeed.com/viewjob?jk=bbb")

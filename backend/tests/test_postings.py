@@ -148,6 +148,25 @@ def test_every_spelling_gives_one_key(urls, key):
     assert {posting_key(u) for u in urls} == {key}
 
 
+def test_comeet_posting_identity_ignores_referrals_and_title_changes():
+    base = "https://www.comeet.com/jobs/kelatechnologies/2A.007/senior-software-engineer--base-protection/A3.D68"
+    assert posting_key(base) == "comeet:2A.007:A3.D68"
+    assert posting_key(base + "?coref=1.11.pE4_AB17") == posting_key(base)
+    assert posting_key("https://comeet.com/jobs/kela/2a.007/new-title/a3.d68/") == posting_key(base)
+    assert posting_key(base.replace("A3.D68", "A3.D69")) != posting_key(base)
+    assert posting_key(base.replace("2A.007", "2A.008")) != posting_key(base)
+
+
+@pytest.mark.parametrize("url", [
+    "https://www.comeet.com/jobs/kelatechnologies/2A.007",
+    "https://www.comeet.com/jobs/kelatechnologies/2A.007/some-title/not-an-id",
+    "https://comeet.com.evil.example/jobs/kelatechnologies/2A.007/some-title/A3.D68",
+    "https://example.com/?next=https://comeet.com/jobs/kelatechnologies/2A.007/some-title/A3.D68",
+])
+def test_comeet_board_or_impostor_is_not_a_posting(url):
+    assert posting_key(url) is None
+
+
 def test_different_postings_keep_different_keys():
     assert posting_key("https://job-boards.greenhouse.io/twitch/jobs/8686811002") != \
         posting_key("https://job-boards.greenhouse.io/twitch/jobs/8686812002")
