@@ -48,7 +48,7 @@ describe('countsLine / errorText', () => {
   })
   it('QA F7 / R6-08: no raw code reaches a Settings flash', () => {
     const e = (status, data) => ({ response: { status, data } })
-    for (const code of ['owner_only', 'own_account_only', 'no_account', 'gmail_not_configured', 'scheduled_scrape_running',
+    for (const code of ['owner_only', 'own_account_only', 'no_account', 'login_rejected', 'imap_unreachable', 'invalid_address', 'missing_app_password', 'scheduled_scrape_running',
       'account_changed', 'invalid_account_token', 'account_required', 'No account to link']) {
       const t = errorText(e(403, { detail: code }))
       expect(t).not.toBe(code)

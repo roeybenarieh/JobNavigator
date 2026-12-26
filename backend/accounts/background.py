@@ -47,8 +47,8 @@ def all_account_ids() -> list[Optional[uuid.UUID]]:
 
 def gmail_account_ids() -> list[Optional[uuid.UUID]]:
     """Accounts the email check runs for (MT-19): the owner, as before (its own connected
-    token, else GMAIL_REFRESH_TOKEN from .env; with neither the check returns at once without
-    calling Google), plus every member with a connected token not marked expired."""
+    app password; with none the check returns at once without signing in to Google), plus
+    every member with a connected app password not marked expired."""
     ids = all_account_ids()
     if ids == [None] or len(ids) == 1:
         return ids[:1]

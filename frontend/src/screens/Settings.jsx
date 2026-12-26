@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useMemo, useRef, useCallback, lazy, Suspense } from 'react'
 import ConfirmDialog, { PromptDialog } from '../ConfirmDialog'
 import { useEscape, useSettled, useSingleOpen, NBSP } from '../hooks'
-import { Button, FooterRow, GlyphBadge, Heading, HeaderRow, Helper, IconButton, Input, Label, Link, Menu, MenuHead, MenuItem, ModalPanel, Mono, PageTitle, Pill, Select, Spinner, Surface, Switch, Textarea, ToolbarTrigger, VisuallyHidden } from '../ui'
+import { Button, FooterRow, GlyphBadge, Heading, HeaderRow, Helper, IconButton, InfoHover, Input, Label, Link, Menu, MenuHead, MenuItem, ModalPanel, Mono, PageTitle, Pill, Select, Spinner, Surface, Switch, Textarea, ToolbarTrigger, VisuallyHidden } from '../ui'
 import { useTheme, MODE_OPTIONS, themeOptions } from '../theme'
 import { describeCron, whenShort, CRON_PRESETS } from '../time'
 import api, { authFailure } from '../api'
@@ -236,7 +236,7 @@ export default function Settings() {
   const [modelsOpen, setModelsOpen] = useState(false)
   const [efforts, setEfforts] = useState({})  // provider -> reasoning-effort values, from GET /llm/efforts
   const [li, setLi] = useState({})            // {main, mock}: each LinkedIn session's status
-  const [gmail, setGmail] = useState(null)    // MT-19: GET /gmail/status {status, source, configured}
+  const [gmail, setGmail] = useState(null)    // MT-19: GET /gmail/status {status, address}
   const [toast, setToast] = useState(null)
   const [loadErr, setLoadErr] = useState(null)   // set on a failed GET /settings
   const [narrow, setNarrow] = useState(false)    // stack rows when the pane is tight
@@ -494,7 +494,7 @@ export default function Settings() {
     } catch (e) {
       console.error(e)
       setTrig((t) => ({ ...t, [id]: '' }))
-      // R6-08: codes (owner_only, gmail_not_configured, …) read as sentences
+      // R6-08: codes (owner_only, login_rejected, …) read as sentences
       flash(errorText(e, 'Save failed. Try again.'), true)
     }
   }
@@ -625,33 +625,9 @@ export default function Settings() {
             ['posting,notes', 'Posting · notes'], ['resume', 'Résumé only'], ['posting', 'Posting only']], { w: '260px', dflt: 'resume,posting,notes' }),
       ]],
       ['emailclass', '', 'Email classification', '', [
-        // MT-19: each account connects its own mailbox. Shown from two accounts on, and to a
-        // single account that is not already reading the .env mailbox (so the one-account
-        // owner with GMAIL_REFRESH_TOKEN sees today's page unchanged).
-        { kind: 'button', lockKey: 'gmail_refresh_token', label: 'Gmail', help: 'The mailbox the email check reads for replies to your applications.',
-          previewBox: '260px', hide: () => !gmail || !(multi || (gmail.configured && gmail.source !== 'env')),
-          preview: !gmail ? '' : gmail.status === 'expired' ? 'Expired — Google refused the token'
-            : gmail.status === 'connected' ? (gmail.source === 'env' ? 'Connected (from .env)' : 'Connected')
-              : gmail.configured ? 'Not connected' : 'Not set up on this install',
-          btnLabel: gmail?.status === 'connected' && gmail.source === 'account' ? 'Disconnect'
-            : gmail?.status === 'none' ? 'Connect Gmail ↗' : 'Reconnect ↗',
-          info: 'Connecting opens Google’s consent page (read-only access). The token is stored with this account only. The install’s Google OAuth client comes from GMAIL_CLIENT_ID / GMAIL_CLIENT_SECRET in .env.',
-          act: async () => {
-            if (gmail?.status === 'connected' && gmail.source === 'account') {
-              const go = await ask({ title: 'Disconnect Gmail?', body: 'The email check stops reading this mailbox for this account. You can connect again any time.', label: 'Disconnect', danger: true })
-              if (!go) return false
-              const { data } = await api.post('/gmail/disconnect')
-              setGmail(data || null)
-              return true
-            }
-            if (!gmail?.configured) {
-              flash('Gmail is not set up: the owner adds GMAIL_CLIENT_ID and GMAIL_CLIENT_SECRET to .env', true)
-              return false
-            }
-            const { data } = await api.get('/gmail/connect')
-            window.location.assign(data.url)
-            return false
-          } },
+        // MT-19: each account connects its own mailbox with an app password (see GmailRow).
+        { kind: 'gmail', lockKey: 'gmail_app_password', label: 'Gmail', hide: () => !gmail,
+          help: 'The mailbox the email check reads for replies to your applications. Hover the ⓘ above for the steps. An app password gives the check full access to this mailbox.' },
         SW('LLM classification', 'Replies are auto-classified into interview / rejection / offer and attached to the right application.', 'Disabled — replies only show as raw snippets.', 'email_llm_enabled'),
         B('Confidence threshold', '0–100 — below this, the email is flagged for manual review instead.', 'email_llm_confidence_threshold', { mono: true, int: true, w: '135px' }),
         E('Classification prompt', 'Labels + confidence + application hint.', 'email_llm_prompt', { sub: 'placeholders: {applications} {from} {subject} {body}' }),
@@ -818,25 +794,6 @@ export default function Settings() {
     navigate(loc.pathname + loc.search, { replace: true })
   }, [loc.hash, ready, hasS, multi, isOwner])  // eslint-disable-line react-hooks/exhaustive-deps
 
-  // MT-19: Google's consent comes back to /settings?gmail=connected|error&reason=…#gmail.
-  useEffect(() => {
-    const p = new URLSearchParams(loc.search)
-    const g = p.get('gmail')
-    if (!ready || !hasS || !g) return
-    const reason = p.get('reason') || 'error'
-    if (g === 'connected') push({ kind: 'success', msg: 'Gmail connected' })
-    // QA F8 / R5-06: the consent must finish in the browser (and account) that pressed Connect Gmail
-    else if (reason === 'browser_mismatch' || reason === 'account_mismatch') push({ kind: 'error', msg: 'Gmail was not connected — finish the Google consent in the same browser and account that pressed Connect Gmail' })
-    else push({ kind: 'error', msg: `Gmail was not connected (${reason}) — try Connect Gmail again` })
-    setActive('emailclass')
-    requestAnimationFrame(() => {
-      const c = scrollRef.current
-      const el = c && c.querySelector('[data-sec="sec-emailclass"]')
-      if (c && el) c.scrollTop += el.getBoundingClientRect().top - c.getBoundingClientRect().top - 4
-    })
-    navigate(loc.pathname, { replace: true })
-  }, [loc.search, ready, hasS])  // eslint-disable-line react-hooks/exhaustive-deps
-
   const created = (acc) => {
     setAdding(false)
     push({ kind: 'success', msg: `Added ${acc?.name || 'the account'} — switch to it from the rail` })
@@ -949,6 +906,11 @@ export default function Settings() {
                       and dropping the 1px bottom rule */}
                   {/* 26px line-height keeps every row under this head on the whole-pixel grid (load-bearing) */}
                   <Heading strong size={19}>{title}</Heading>
+                  {id === 'emailclass' && (
+                    <InfoHover label="How to connect Gmail" width={380}>
+                      <GmailSetupHelp />
+                    </InfoHover>
+                  )}
                   {/* ui: keep — the 26px line-height is the alignment (see above): Helper's 16px would drop this off the grid */}
                   <span style={{ fontSize: 11.5, lineHeight: '26px', color: 'var(--muted)', minWidth: 0, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{sub}</span>
                   {/* MT-14 (two or more accounts only): the section's scope, or the owner's Inherit / Own control */}
@@ -973,7 +935,7 @@ export default function Settings() {
                   // QA F5 (R6-02): the owner's addresses and secrets reach a member only as
                   // `_meta.set_by_owner` (the value is blanked); the row says so, read-only.
                   const r = member && r0.key && meta?.[r0.key]?.set_by_owner ? { ...r0, kind: 'ownerset', ownerName } : r0
-                  const row = <Row key={r.label} r={r} ctx={{ S, val, isOn, save, info, setInfo, ovr, setOvr, trig, runAction, setEditFor, setModelsOpen, modelsFor, effortsFor, li, setLi, flash, defaults, narrow }} />
+                  const row = <Row key={r.label} r={r} ctx={{ S, val, isOn, save, info, setInfo, ovr, setOvr, trig, runAction, setEditFor, setModelsOpen, modelsFor, effortsFor, li, setLi, flash, gmail, setGmail, ask, defaults, narrow }} />
                   const demo = !!S._demo && id !== 'appearance'   // the demo build's read-only settings; Display stays live (the demo answers the zoom switch's write itself)
                   if (!member && !meErr && !demo) return row
                   // MT-14: a row the member cannot edit shows its (owner's) value, dimmed and
@@ -1034,7 +996,7 @@ export default function Settings() {
 
 // ── one settings row ─────────────────────────────────────────────────────────
 function Row({ r, ctx }) {
-  const { val, isOn, save, info, setInfo, ovr, setOvr, trig, runAction, setEditFor, setModelsOpen, modelsFor, effortsFor, li, setLi, flash, S, narrow } = ctx
+  const { val, isOn, save, info, setInfo, ovr, setOvr, trig, runAction, setEditFor, setModelsOpen, modelsFor, effortsFor, li, setLi, flash, gmail, setGmail, ask, S, narrow } = ctx
   const infoOpen = r.info && info === r.label
   // An effort is a per-provider value: one the new provider lacks is cleared (the backend would drop it anyway).
   const pickProvider = async (pKey, eKey, v) => {
@@ -1192,6 +1154,8 @@ function Row({ r, ctx }) {
         return <Helper style={{ flex: 1, minWidth: 0 }}>Set by {r.ownerName}</Helper>
       case 'linkedin':
         return <LinkedInRow which={r.which} li={li[r.which]} setLi={(data) => setLi((prev) => ({ ...prev, [r.which]: data }))} flash={flash} />
+      case 'gmail':
+        return <GmailRow gmail={gmail} setGmail={setGmail} flash={flash} ask={ask} />
       default:
         return null
     }
@@ -1326,6 +1290,81 @@ function LinkedInRow({ which, li, setLi, flash }) {
         </>
       )}
       {phase !== 'awaiting_pin' && <ActionBtn label={li?.exists ? 'Refresh session' : 'Sign in'} state={busy ? 'running' : ''} onClick={start} />}
+    </>
+  )
+}
+
+// MT-19 · Gmail: the address and an app password. Google checks them over IMAP before anything is
+// stored. A connected account only offers Disconnect.
+export function GmailRow({ gmail, setGmail, flash, ask }) {
+  const [address, setAddress] = useState('')
+  const [password, setPassword] = useState('')
+  const [busy, setBusy] = useState(false)
+  const connected = gmail?.status === 'connected'
+  const tone = connected ? 'var(--good)' : gmail?.status === 'expired' ? 'var(--warn)' : 'var(--muted)'
+  const summary = connected ? `Connected as ${gmail.address}`
+    : gmail?.status === 'expired' ? 'Expired — Google refused the app password. Connect again with a new one.'
+      : 'Not connected'
+
+  const connect = async () => {
+    setBusy(true)
+    try {
+      const { data } = await api.post('/gmail/connect', { address, app_password: password })
+      setGmail(data || null)
+      setPassword('')
+      flash('Gmail connected')
+    } catch (e) {
+      flash(errorText(e, 'Could not connect Gmail — try again.'), true)
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const disconnect = async () => {
+    const go = await ask({ title: 'Disconnect Gmail?', body: 'The email check stops reading this mailbox for this account. You can connect again any time.', label: 'Disconnect', danger: true })
+    if (!go) return
+    try {
+      const { data } = await api.post('/gmail/disconnect')
+      setGmail(data || null)
+      setAddress('')
+    } catch (e) {
+      flash(errorText(e, 'Could not disconnect Gmail — try again.'), true)
+    }
+  }
+
+  return (
+    <>
+      <Helper style={{ flex: 1, minWidth: 0, color: tone, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{summary}</Helper>
+      {connected ? (
+        <ActionBtn label="Disconnect" state="" onClick={disconnect} />
+      ) : (
+        <>
+          <Input value={address} onChange={setAddress} placeholder="you@gmail.com" ariaLabel="Gmail address"
+            mono style={{ ...MONO_FIELD, flex: '0 1 200px' }} />
+          <Input value={password} onChange={setPassword} type="password" placeholder="App password"
+            ariaLabel="Gmail app password" autoComplete="off" mono style={{ ...MONO_FIELD, flex: '0 1 160px' }} />
+          <ActionBtn label="Connect" state={busy ? 'running' : ''} onClick={connect} />
+        </>
+      )}
+    </>
+  )
+}
+
+// The steps behind the info glyph in the Email classification header: what to do in Google and in
+// Gmail before the Gmail row can connect.
+function GmailSetupHelp() {
+  return (
+    <>
+      <div style={{ fontWeight: 500, color: 'var(--text)', marginBottom: 4 }}>Connect Gmail</div>
+      <ol style={{ margin: 0, paddingLeft: 18, display: 'flex', flexDirection: 'column', gap: 4 }}>
+        <li>Open <a href="https://myaccount.google.com/apppasswords" target="_blank" rel="noopener noreferrer" style={{ color: 'var(--accent)', textDecoration: 'underline' }}>myaccount.google.com/apppasswords</a> and complete any verification Google asks for. App passwords appear only once 2-Step Verification is on.</li>
+        <li>Create an app password named JobNavigator and copy the 16 letters.</li>
+        <li>In <a href="https://mail.google.com/mail/u/0/#settings/fwdandpop" target="_blank" rel="noopener noreferrer" style={{ color: 'var(--accent)', textDecoration: 'underline' }}>Gmail settings</a>, go to See all settings → Forwarding and POP/IMAP, turn on IMAP access, and save changes.</li>
+        <li>Back here, enter your Gmail address and the app password in the Gmail row below, then press Connect.</li>
+      </ol>
+      <div style={{ marginTop: 6, color: 'var(--muted)' }}>
+        The app password gives full access to this mailbox. Nothing goes in .env, and no restart is needed.
+      </div>
     </>
   )
 }

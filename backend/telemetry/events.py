@@ -94,7 +94,7 @@ def heartbeat(db, event: str) -> dict:
         "companies": bucket(len(companies)),
         "ats_kinds": ", ".join(sorted(kinds)),
         "llm": ", ".join(llm),
-        "gmail": _any_set("gmail_refresh_token"),
+        "gmail": _any_set("gmail_app_password"),
         "telegram": _any_set("telegram_enabled"),
         "extension_7d": db.query(Job.id).filter(Job.source.in_(_EXTENSION_SOURCES), Job.discovered_at >= week).first() is not None,
         "linkedin_mock": bool(str(get_install_setting(db, "linkedin_mock_email") or "").strip()),

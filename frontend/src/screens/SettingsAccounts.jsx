@@ -59,7 +59,10 @@ const CODE_TEXT = {
   // QA F7 / R6-08: every code a Settings action can answer with reads as a sentence
   own_account_only: 'You can only do that for your own account.',
   no_account: 'Pick an account first — this browser has none selected.',
-  gmail_not_configured: 'Gmail is not set up on this install yet — the owner adds the Google OAuth client first.',
+  login_rejected: 'Google refused that address or app password. Check the address, or create a new app password and try again.',
+  imap_unreachable: 'Could not reach Gmail’s mail server. Check the connection and try again.',
+  invalid_address: 'Enter the Gmail address the app password belongs to.',
+  missing_app_password: 'Enter the 16-letter app password from your Google Account.',
   scheduled_scrape_running: 'The scheduled scrape is running — try again when it finishes.',
   account_changed: 'This tab was switched to another account — reload it.',
   invalid_account_token: 'That account token is no longer valid — create a new one.',

@@ -12,7 +12,6 @@ import threading
 
 import pytest
 
-import backend.email_monitor.gmail_auth as ga
 import backend.notifier.telegram as tg
 from backend.accounts.context import current_account, unscoped, use_account
 from backend.models.db import Account, Setting
@@ -272,79 +271,6 @@ def test_non_ascii_webhook_secret_is_401_not_500(client, test_db, accounts, whic
     path = "/api/telegram/webhook" if which == "household" else f"/api/telegram/webhook/{b}"
     r = client.post(path, json={}, headers={"X-Telegram-Bot-Api-Secret-Token": "s\xe9cret".encode("latin-1")})
     assert r.status_code == 401
-
-
-# ── R5-06: Gmail OAuth state bound to the browser that started it ────────────
-
-from backend.tests.test_mt_gmail import _env, google, _connect, _callback, _row, _put  # noqa: E402,F401
-
-
-def test_state_minted_for_b_cannot_be_finished_in_the_owners_browser(client, test_db, accounts, google):
-    """T4 test_PROVE_R5_06_state_minted_for_B_binds_owners_consent_to_B, inverted."""
-    a, b = accounts
-    _put(test_db, "gmail_refresh_token", "owner-existing")
-    _url, q = _connect(client, account=b)
-    client.cookies.clear()                                  # the owner's browser: no nonce cookie
-    r = _callback(client, code="owners-consent-code", state=q["state"])
-    assert "reason=browser_mismatch" in r.headers["location"]
-    assert google["posts"] == []                            # nothing exchanged
-    assert _row(test_db, "gmail_refresh_token", b) is None
-    assert _row(test_db, "gmail_refresh_token").value == "owner-existing"
-
-
-def test_connect_sets_a_short_lived_httponly_nonce_cookie(client, test_db, accounts, google):
-    a, b = accounts
-    client.headers["X-Test-Act-As"] = str(b)
-    r = client.get("/api/gmail/connect")
-    set_cookie = [c for c in r.headers.get_list("set-cookie") if c.startswith(f"{ga.BROWSER_COOKIE}=")][0]
-    low = set_cookie.lower()
-    assert "httponly" in low and "samesite=lax" in low and f"max-age={ga.STATE_TTL}" in low
-    assert f"path={ga.CALLBACK_PATH}" in low
-    from urllib.parse import parse_qs, urlparse
-    state = parse_qs(urlparse(r.json()["url"]).query)["state"][0]
-    nonce = set_cookie.split(";", 1)[0].split("=", 1)[1]
-    assert ga.read_state(test_db, state)["n"] == nonce
-
-
-def test_the_browser_that_started_it_connects_and_the_cookie_is_cleared(client, test_db, accounts, google):
-    a, b = accounts
-    _url, q = _connect(client, account=b)
-    r = _callback(client, code="c", state=q["state"])
-    assert r.headers["location"].endswith("gmail=connected#gmail")
-    assert _row(test_db, "gmail_refresh_token", b).value == "new-refresh"
-    cleared = [c for c in r.headers.get_list("set-cookie") if c.startswith(f"{ga.BROWSER_COOKIE}=")]
-    assert cleared and "max-age=0" in cleared[0].lower()
-
-
-def test_a_nonce_from_another_flow_is_refused(client, test_db, accounts, google):
-    a, b = accounts
-    _url, q_b = _connect(client, account=b)
-    _url, q_a = _connect(client, account=a)                 # this browser now holds A's nonce
-    r = _callback(client, code="c", state=q_b["state"])
-    assert "reason=browser_mismatch" in r.headers["location"]
-    assert google["posts"] == []
-
-
-def _account_cookie(db, account_id):
-    from backend.accounts import auth as A
-    return A.make_cookie_value(db, A._find(A.load_accounts(db), account_id))
-
-
-def test_jn_account_cookie_of_another_account_is_refused(client, test_db, accounts, google):
-    a, b = accounts
-    _url, q = _connect(client, account=b)
-    client.cookies.set("jn_account", _account_cookie(test_db, a))
-    r = _callback(client, code="c", state=q["state"])
-    assert "reason=account_mismatch" in r.headers["location"]
-    assert google["posts"] == [] and _row(test_db, "gmail_refresh_token", b) is None
-
-
-def test_jn_account_cookie_of_the_states_account_is_accepted(client, test_db, accounts, google):
-    a, b = accounts
-    _url, q = _connect(client, account=b)
-    client.cookies.set("jn_account", _account_cookie(test_db, b))
-    r = _callback(client, code="c", state=q["state"])
-    assert r.headers["location"].endswith("gmail=connected#gmail")
 
 
 # ── R5-08: Claude Code HOME / CLAUDE_CONFIG_DIR per member ───────────────────

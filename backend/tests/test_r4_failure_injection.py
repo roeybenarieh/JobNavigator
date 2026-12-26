@@ -353,26 +353,33 @@ def _fake_httpx(monkeypatch, module, *, status=200, payload=None, raises=None):
     return c
 
 
+from backend.tests.gmail_support import gmail  # noqa: E402,F401 (fixture)
+
+
+def _owner_password(test_db, password):
+    from backend.accounts.settings import put_setting
+    from backend.email_monitor import gmail_auth as ga
+    put_setting(test_db, ga.ADDRESS_KEY, "me@gmail.com")
+    put_setting(test_db, ga.PASSWORD_KEY, password)
+    test_db.commit()
+
+
 @pytest.mark.asyncio
-async def test_gmail_token_expiry_returns_no_token_and_does_not_raise(test_db, monkeypatch):
+async def test_gmail_refused_password_returns_quietly_and_marks_the_account_expired(test_db, gmail):
+    import backend.email_monitor.gmail_auth as ga
     import backend.email_monitor.gmail_client as gc
-    monkeypatch.setattr(gc, "GMAIL_REFRESH_TOKEN", "expired-token")
-    _fake_httpx(monkeypatch, gc, status=400,
-                payload={"error": "invalid_grant", "error_description": "Token expired"})
-    assert await gc._get_access_token() == ""
+    _owner_password(test_db, "refused-app-password")
     assert await gc.check_emails() is None
+    assert ga.is_expired(test_db, "refused-app-password")
 
 
 @pytest.mark.asyncio
-async def test_gmail_token_expiry_leaves_the_scheduler_run_completed(test_db, monkeypatch):
-    """An expired token is an operator problem, not a crashed job."""
-    import backend.email_monitor.gmail_client as gc
+async def test_gmail_refused_password_leaves_the_scheduler_run_completed(test_db, gmail):
+    """A refused password is an operator problem, not a crashed job."""
     from backend.scheduler import run_email_check
     from backend.models.db import JobRun
 
-    monkeypatch.setattr(gc, "GMAIL_REFRESH_TOKEN", "expired-token")
-    _fake_httpx(monkeypatch, gc, status=400, payload={"error": "invalid_grant"})
-
+    _owner_password(test_db, "refused-app-password")
     await run_email_check()
     test_db.expire_all()
     row = test_db.query(JobRun).filter(JobRun.job_type == "email_check").first()
@@ -380,16 +387,15 @@ async def test_gmail_token_expiry_leaves_the_scheduler_run_completed(test_db, mo
 
 
 @pytest.mark.asyncio
-async def test_gmail_network_failure_marks_the_run_failed_without_killing_the_scheduler(
-        test_db, monkeypatch):
-    import backend.email_monitor.gmail_client as gc
+async def test_gmail_network_failure_marks_the_run_failed_without_killing_the_scheduler(test_db, gmail):
     from backend.scheduler import run_email_check
     from backend.models.db import JobRun
+    from backend.email_monitor import gmail_imap
 
-    monkeypatch.setattr(gc, "GMAIL_REFRESH_TOKEN", "tok")
-    _fake_httpx(monkeypatch, gc, raises=ConnectionError("gmail unreachable"))
-
-    with pytest.raises(ConnectionError):
+    gmail.add_account("me@gmail.com", "app-password-ok")
+    _owner_password(test_db, "app-password-ok")
+    gmail.unreachable = True
+    with pytest.raises(gmail_imap.Unreachable):
         await run_email_check()      # APScheduler catches and logs this
     test_db.expire_all()
     row = test_db.query(JobRun).filter(JobRun.job_type == "email_check").first()
@@ -399,23 +405,12 @@ async def test_gmail_network_failure_marks_the_run_failed_without_killing_the_sc
 
 
 @pytest.mark.asyncio
-async def test_gmail_list_error_response_is_swallowed(test_db, monkeypatch):
-    """A 403 on the messages list must not raise — the next tick retries."""
+async def test_gmail_refused_search_is_swallowed(test_db, gmail):
+    """A refused search must not raise — the next tick retries."""
     import backend.email_monitor.gmail_client as gc
-    monkeypatch.setattr(gc, "GMAIL_REFRESH_TOKEN", "tok")
-
-    from unittest.mock import AsyncMock, MagicMock
-    token_resp = MagicMock(status_code=200)
-    token_resp.json = MagicMock(return_value={"access_token": "at"})
-    list_resp = MagicMock(status_code=403, text="quota exceeded")
-
-    c = MagicMock()
-    c.post = AsyncMock(return_value=token_resp)
-    c.get = AsyncMock(return_value=list_resp)
-    c.__aenter__ = AsyncMock(return_value=c)
-    c.__aexit__ = AsyncMock(return_value=False)
-    monkeypatch.setattr(gc.httpx, "AsyncClient", lambda **kw: c)
-
+    gmail.add_account("me@gmail.com", "app-password-ok")
+    _owner_password(test_db, "app-password-ok")
+    gmail.search_answer = "NO"
     assert await gc.check_emails() is None
 
 

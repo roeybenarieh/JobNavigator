@@ -408,7 +408,6 @@ DEFAULT_SETTINGS = {
 # keys outside DEFAULT_SETTINGS, so these have to be listed explicitly.
 RUNTIME_SETTING_KEYS = {
     "gmail_processed_ids",   # email_monitor/gmail_client.py — processed-message dedup
-    "gmail_refresh_token",   # Gmail OAuth setup (gmail_oauth_setup.py)
     "llm_seeded_models",     # migrate_llm_settings() — one-time "defaults offered" marker
 }
 

@@ -191,7 +191,7 @@ Install: `chrome://extensions` › Developer mode › Load unpacked › `extensi
 | | Server (`.env`) | Per account (Settings) |
 |---|---|---|
 | **Telegram** | `TELEGRAM_BOT_TOKEN` (the household bot) | Notifications › Link Telegram, or its own bot |
-| **Gmail** | `GMAIL_CLIENT_ID` / `GMAIL_CLIENT_SECRET`; add `<dashboard>/api/gmail/callback` as a redirect URI | Email classification › Gmail › Connect Gmail |
+| **Gmail** | An app password per mailbox (2-Step Verification and IMAP on); nothing goes in `.env` | Email classification › Gmail |
 | **MCP** (Claude Code and other MCP clients) | Nothing: `<dashboard>/api/mcp`, see [docs/MCP.md](docs/MCP.md) | Accounts › API token |
 
 ## Telemetry

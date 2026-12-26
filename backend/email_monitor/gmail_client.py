@@ -1,76 +1,21 @@
-"""Gmail API OAuth2 client — polls for recruiter responses.
+"""Gmail poller: reads recruiter responses and updates application statuses.
 
-MT-19: runs per account (scheduler: `gmail_account_ids()`), each with its own refresh token
-(`gmail_auth.resolve_token`) and its own processed-id state (`gmail_processed_ids`, an
-own_always setting). The three GMAIL_* names below are the install's .env values; the
-client id/secret are the OAuth app every account consents through, the refresh token is
-the owner's pre-MT-19 fallback."""
+MT-19: runs per account (scheduler: `gmail_account_ids()`), each with its own address and app
+password (`gmail_auth.credentials`) and its own processed-id state (`gmail_processed_ids`, an
+own_always setting). The IMAP calls are in gmail_imap.py; this module decides what each
+message means."""
 import asyncio
-import base64
 import json
 import logging
 import re
 from datetime import datetime, timezone
 
-import httpx
-
-from backend.config import GMAIL_CLIENT_ID, GMAIL_CLIENT_SECRET, GMAIL_REFRESH_TOKEN
 from backend.models.db import SessionLocal, Application
 from backend.accounts.settings import get_setting, set_setting
+from backend.email_monitor import gmail_auth, gmail_imap
 from backend.email_monitor.response_parser import classify_email
 
 logger = logging.getLogger("jobnavigator.gmail")
-
-GMAIL_API_BASE = "https://www.googleapis.com/gmail/v1"
-TOKEN_URL = "https://oauth2.googleapis.com/token"
-
-
-def _is_invalid_grant(resp) -> bool:
-    try:
-        body = resp.json()
-    except Exception:
-        return "invalid_grant" in (getattr(resp, "text", "") or "")
-    return isinstance(body, dict) and body.get("error") == "invalid_grant"
-
-
-async def _get_access_token() -> str:
-    """Exchange the current account's refresh token for an access token (MT-19).
-
-    The token is the account's own (connected in Settings); the owner falls back to
-    GMAIL_REFRESH_TOKEN from .env. No token, or a token Google already refused with
-    `invalid_grant` → "" without calling Google. A new `invalid_grant` marks the account
-    expired (Settings shows Reconnect) and returns ""."""
-    from backend.email_monitor import gmail_auth
-    db = SessionLocal()
-    try:
-        token, source = gmail_auth.resolve_token(db)
-        if not token:
-            logger.warning("No Gmail token for this account, skipping email check")
-            return ""
-        if gmail_auth.is_expired(db, token):
-            logger.info("Gmail token for this account is expired (invalid_grant), reconnect in Settings")
-            return ""
-        client_id, client_secret = gmail_auth.client_config()
-
-        async with httpx.AsyncClient(timeout=15) as client:
-            resp = await client.post(TOKEN_URL, data={
-                "client_id": client_id,
-                "client_secret": client_secret,
-                "refresh_token": token,
-                "grant_type": "refresh_token",
-            })
-
-            if resp.status_code != 200:
-                logger.error(f"Gmail token refresh failed: {resp.text}")
-                if _is_invalid_grant(resp):
-                    gmail_auth.mark_expired(db, token)
-                return ""
-
-            gmail_auth.clear_status(db, gmail_auth._target(db))
-            return resp.json().get("access_token", "")
-    finally:
-        db.close()
-
 
 
 def _extract_email_domain(from_header: str) -> str:
@@ -142,8 +87,8 @@ def _build_gmail_query(db) -> str:
     from_block = " OR ".join(sender_parts)
     subject_block = " OR ".join(subject_parts)
 
-    # `in:anywhere` forces Gmail to search all mail incl. Trash/Spam — the list endpoint's
-    # includeSpamTrash flag alone isn't enough to surface auto-archived rejection emails.
+    # `in:anywhere` makes the search cover Trash and Spam, as the Gmail web search does, so a
+    # rejection Gmail filed away is still found.
     parts = ["in:anywhere", "newer_than:3d"]
     if from_block and subject_block:
         parts.append(f"(({from_block}) OR ({subject_block}))")
@@ -225,140 +170,142 @@ def _apply_llm_result_to_app(db, matched_app, llm_result: dict, body: str, subje
     )
 
 
-async def check_emails():
-    """Poll Gmail for recruiter responses and update application statuses."""
-    access_token = await _get_access_token()
-    if not access_token:
-        return
+LABEL_BY_STATUS = {"interview": "JobNavigator/Interview", "rejected": "JobNavigator/Rejected"}
+LABEL_NO_CHANGE = "JobNavigator/NoChange"
+LABEL_UNMATCHED = "JobNavigator/Unmatched"
+CLASS_TO_STATUS = {"positive": "interview", "rejection": "rejected"}
 
+
+async def check_emails():
+    """Poll Gmail for recruiter responses and update application statuses. Each account reads its
+    own mailbox with its own app password; no password, or one Google has refused, means no
+    sign-in."""
     db = SessionLocal()
     try:
+        address, password = gmail_auth.credentials(db)
+        if not address or not password:
+            logger.warning("No Gmail connected for this account, skipping email check")
+            return
+        if gmail_auth.is_expired(db, password):
+            logger.info("Gmail app password for this account was refused, reconnect in Settings")
+            return
         processed_ids = _load_processed_ids(db)
         query = _build_gmail_query(db)
 
-        headers = {"Authorization": f"Bearer {access_token}"}
+        try:
+            listing = await asyncio.to_thread(
+                gmail_imap.fetch_new_mail, address, password, query, processed_ids)
+        except gmail_imap.LoginRejected as e:
+            logger.error(f"Gmail refused the app password: {e}")
+            gmail_auth.mark_expired(db, password)
+            return
+        except gmail_imap.MailboxError as e:
+            logger.error(f"Gmail list messages failed: {e}")
+            return
+        logger.info(f"Gmail: found {listing.found} messages from known domains")
 
-        async with httpx.AsyncClient(timeout=30) as client:
-            resp = await client.get(
-                f"{GMAIL_API_BASE}/users/me/messages",
-                params={"q": query, "maxResults": 20, "includeSpamTrash": True},
-                headers=headers,
-            )
+        llm_calls_this_run = 0
+        labels = []
+        for mail in listing.mails:
+            msg_id = mail.msgid
+            from_header = mail.from_header
+            subject = mail.subject
+            body = mail.body
 
-            if resp.status_code != 200:
-                logger.error(f"Gmail list messages failed: {resp.text}")
-                return
+            sender_domain = _extract_email_domain(from_header)
 
-            messages = resp.json().get("messages", [])
-            logger.info(f"Gmail: found {len(messages)} messages from known domains")
+            classification = classify_email(subject, body)
+            class_type = classification["classification"]
 
-            llm_calls_this_run = 0
-            for msg_ref in messages:
-                msg_id = msg_ref["id"]
-
-                if msg_id in processed_ids:
-                    continue
-
-                msg_resp = await client.get(
-                    f"{GMAIL_API_BASE}/users/me/messages/{msg_id}",
-                    params={"format": "full"},
-                    headers=headers,
-                )
-
-                if msg_resp.status_code != 200:
-                    continue
-
-                msg_data = msg_resp.json()
-                headers_list = msg_data.get("payload", {}).get("headers", [])
-
-                from_header = ""
-                subject = ""
-                for h in headers_list:
-                    if h["name"].lower() == "from":
-                        from_header = h["value"]
-                    elif h["name"].lower() == "subject":
-                        subject = h["value"]
-
-                body = _extract_body(msg_data.get("payload", {}))
-
-                sender_domain = _extract_email_domain(from_header)
-
-                classification = classify_email(subject, body)
-                class_type = classification["classification"]
-
-                if class_type == "auto_reply":
-                    processed_ids.add(msg_id)
-                    continue
-
-                if classification["confidence"] >= 0.8 and class_type in ("positive", "rejection"):
-                    matched_app = _match_email_to_application(db, from_header, subject, body, sender_domain)
-                    if matched_app:
-                        _apply_email_to_app(db, matched_app, class_type, body, subject)
-                    processed_ids.add(msg_id)
-                    continue
-
-                # Low confidence or ambiguous — try LLM pass 2 (max 5 per run)
-                from backend.email_monitor.response_parser import classify_email_llm
-                if llm_calls_this_run >= 5:
-                    logger.info("LLM call limit reached (5), deferring remaining ambiguous emails to next run")
-                    continue
-                active_apps = _get_active_apps_for_llm(db)
-                llm_result = await classify_email_llm(from_header, subject, body, active_apps)
-                llm_calls_this_run += 1
-                await asyncio.sleep(2)  # Rate limit between LLM calls
-
-                if llm_result:
-                    threshold = int(get_setting(db, "email_llm_confidence_threshold") or 70)
-
-                    if llm_result["confidence"] >= threshold and llm_result["status"] != "no_change":
-                        match_idx = llm_result.get("match_index")
-                        matched_app = None
-                        matched_company = ""
-                        if match_idx and 1 <= match_idx <= len(active_apps):
-                            app_info = active_apps[match_idx - 1]
-                            matched_company = app_info.get("company", "")
-                            # A filtered query, not Query.get(): an identity-map hit skips
-                            # the account criteria (MT-6).
-                            matched_app = db.query(Application).filter(
-                                Application.id == app_info["id"]).first()
-
-                        # Guards against the LLM force-matching an email onto the wrong company's
-                        # application (e.g. an Amazon email onto a Kpler application).
-                        if matched_app and not _email_matches_company(
-                            matched_company, from_header, subject, body, sender_domain
-                        ):
-                            logger.warning(
-                                f"Email LLM matched app {matched_app.id} ({matched_company!r}) but "
-                                f"sender {sender_domain!r} doesn't correspond — skipping status change"
-                            )
-                            matched_app = None
-
-                        if matched_app:
-                            _apply_llm_result_to_app(db, matched_app, llm_result, body, subject)
-
-                        # Status + confidence only — a summary paraphrasing the recruiter's email
-                        # body is not something we want persisted in activity_log.
-                        from backend.activity import log_activity
-                        log_activity(
-                            "email",
-                            f"LLM classified email → {llm_result.get('status', '?')} "
-                            f"(confidence: {llm_result['confidence']})",
-                            db=db,
-                        )
-                    else:
-                        from backend.activity import log_activity
-                        log_activity(
-                            "email",
-                            f"LLM low confidence ({llm_result['confidence']}): status={llm_result.get('status', '?')}",
-                            db=db,
-                        )
-
+            if class_type == "auto_reply":
+                labels.append((msg_id, LABEL_NO_CHANGE))
                 processed_ids.add(msg_id)
+                continue
+
+            if classification["confidence"] >= 0.8 and class_type in ("positive", "rejection"):
+                matched_app = _match_email_to_application(db, from_header, subject, body, sender_domain)
+                if matched_app:
+                    _apply_email_to_app(db, matched_app, class_type, body, subject)
+                    label = LABEL_BY_STATUS[CLASS_TO_STATUS[class_type]]
+                else:
+                    label = LABEL_UNMATCHED
+                labels.append((msg_id, label))
+                processed_ids.add(msg_id)
+                continue
+
+            # Low confidence or ambiguous — try LLM pass 2 (max 5 per run)
+            from backend.email_monitor.response_parser import classify_email_llm
+            if llm_calls_this_run >= 5:
+                logger.info("LLM call limit reached (5), deferring remaining ambiguous emails to next run")
+                continue
+            active_apps = _get_active_apps_for_llm(db)
+            llm_result = await classify_email_llm(from_header, subject, body, active_apps)
+            llm_calls_this_run += 1
+            await asyncio.sleep(2)  # Rate limit between LLM calls
+
+            if llm_result:
+                threshold = int(get_setting(db, "email_llm_confidence_threshold") or 70)
+
+                if llm_result["confidence"] >= threshold and llm_result["status"] != "no_change":
+                    match_idx = llm_result.get("match_index")
+                    matched_app = None
+                    matched_company = ""
+                    if match_idx and 1 <= match_idx <= len(active_apps):
+                        app_info = active_apps[match_idx - 1]
+                        matched_company = app_info.get("company", "")
+                        # A filtered query, not Query.get(): an identity-map hit skips
+                        # the account criteria (MT-6).
+                        matched_app = db.query(Application).filter(
+                            Application.id == app_info["id"]).first()
+
+                    # Guards against the LLM force-matching an email onto the wrong company's
+                    # application (e.g. an Amazon email onto a Kpler application).
+                    if matched_app and not _email_matches_company(
+                        matched_company, from_header, subject, body, sender_domain
+                    ):
+                        logger.warning(
+                            f"Email LLM matched app {matched_app.id} ({matched_company!r}) but "
+                            f"sender {sender_domain!r} doesn't correspond — skipping status change"
+                        )
+                        matched_app = None
+
+                    if matched_app:
+                        _apply_llm_result_to_app(db, matched_app, llm_result, body, subject)
+                        label = LABEL_BY_STATUS.get(llm_result["status"], LABEL_NO_CHANGE)
+                    else:
+                        label = LABEL_UNMATCHED
+                    labels.append((msg_id, label))
+
+                    # Status + confidence only — a summary paraphrasing the recruiter's email
+                    # body is not something we want persisted in activity_log.
+                    from backend.activity import log_activity
+                    log_activity(
+                        "email",
+                        f"LLM classified email → {llm_result.get('status', '?')} "
+                        f"(confidence: {llm_result['confidence']})",
+                        db=db,
+                    )
+                else:
+                    labels.append((msg_id, LABEL_NO_CHANGE))
+                    from backend.activity import log_activity
+                    log_activity(
+                        "email",
+                        f"LLM low confidence ({llm_result['confidence']}): status={llm_result.get('status', '?')}",
+                        db=db,
+                    )
+
+            processed_ids.add(msg_id)
+
+        if labels:
+            try:
+                await asyncio.to_thread(gmail_imap.apply_labels, address, password, labels)
+            except Exception as e:
+                logger.warning(f"Could not label Gmail messages: {e}")
 
         _save_processed_ids(db, processed_ids)
 
         from backend.activity import log_activity
-        log_activity("email", f"Email check: {len(messages)} messages found from known domains", db=db)
+        log_activity("email", f"Email check: {listing.found} messages found from known domains", db=db)
         db.commit()
 
     except Exception as e:
@@ -368,44 +315,6 @@ async def check_emails():
         raise  # Let tracked_run / caller mark the JobRun as failed
     finally:
         db.close()
-
-
-def _extract_body(payload: dict) -> str:
-    """Extract body from Gmail message payload. Prefers text/plain, falls back to text/html → stripped text."""
-    plain = _extract_mime(payload, "text/plain")
-    if plain:
-        return plain
-    html = _extract_mime(payload, "text/html")
-    if html:
-        try:
-            from bs4 import BeautifulSoup
-            soup = BeautifulSoup(html, "html.parser")
-            for tag in soup(["script", "style", "head"]):
-                tag.decompose()
-            return soup.get_text(separator="\n", strip=True)
-        except Exception:
-            import re
-            return re.sub(r'<[^>]+>', '', html).strip()
-    return ""
-
-
-def _extract_mime(payload: dict, mime_type: str) -> str:
-    """Recursively extract content of a specific MIME type from Gmail payload."""
-    if payload.get("mimeType") == mime_type:
-        data = payload.get("body", {}).get("data", "")
-        if data:
-            return base64.urlsafe_b64decode(data).decode("utf-8", errors="replace")
-
-    for part in payload.get("parts", []):
-        if part.get("mimeType") == mime_type:
-            data = part.get("body", {}).get("data", "")
-            if data:
-                return base64.urlsafe_b64decode(data).decode("utf-8", errors="replace")
-        result = _extract_mime(part, mime_type)
-        if result:
-            return result
-
-    return ""
 
 
 # Common legal/entity suffixes and filler words dropped when deriving a company's

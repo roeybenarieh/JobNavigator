@@ -14,7 +14,7 @@ from backend.tests.r4_support import (  # noqa: F401
 
 # ══ GET /api/settings ════════════════════════════════════════════════════════
 
-SECRET_KEYS = ["anthropic_api_key", "gmail_refresh_token", "telegram_webhook_secret",
+SECRET_KEYS = ["anthropic_api_key", "gmail_app_password", "telegram_webhook_secret",
                "linkedin_password", "linkedin_session_id"]
 
 

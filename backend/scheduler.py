@@ -458,8 +458,8 @@ async def _score_saved_jobs():
 
 @scheduled_job
 async def run_email_check():
-    """The owner plus every member with a connected Gmail token (MT-19), each with its own
-    credentials and processed-id state; an invalid_grant marks only that account expired."""
+    """The owner plus every member with a connected Gmail app password (MT-19), each with its own
+    credentials and processed-id state; a password Google refuses marks only that account expired."""
     await for_each_account("email_check", _email_check_for_account, gmail_account_ids())
 
 

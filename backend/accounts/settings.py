@@ -126,10 +126,12 @@ _SECTIONS = [
     ("updates", "Updates", OWNER_ONLY, INHERIT, ["updates"], ["update_check_mode", "update_check_repo"]),
     # telemetry/level.py: one choice per install, the owner's (JN_TELEMETRY overrides it)
     ("telemetry", "Telemetry", OWNER_ONLY, INHERIT, ["telemetry"], ["telemetry_level"]),
-    # Not a section of the Settings screen. MT-19: the token is connected from a row in Email
-    # classification (GET /api/gmail/connect); gmail_token_status = the "expired" marker after
-    # an invalid_grant (never served).
-    ("gmail", "Gmail", OWN_ALWAYS, OWN, [], ["gmail_processed_ids", "gmail_refresh_token", "gmail_token_status"]),
+    # Not a section of the Settings screen. MT-19: the address and app password are connected from
+    # the Gmail row in Email classification (POST /api/gmail/connect); gmail_token_status = the
+    # "expired" marker once Google refuses the password (never served); gmail_refresh_token is the
+    # earlier OAuth token, cleared on connect or disconnect.
+    ("gmail", "Gmail", OWN_ALWAYS, OWN, [], ["gmail_processed_ids", "gmail_address", "gmail_app_password",
+                                              "gmail_refresh_token", "gmail_token_status"]),
     # account_cookie_secret: HMAC key of the jn_account cookie (MT-10); never served.
     # telemetry_install_id / telemetry_last_sent_at: telemetry state, never served.
     ("system", "System", OWNER_ONLY, INHERIT, [], ["llm_seeded_models", "llm_local_seed_cleared", "account_cookie_secret",
