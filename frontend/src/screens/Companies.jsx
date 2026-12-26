@@ -37,7 +37,7 @@ const errSuffix = (e) => {
 }
 
 // ATS + tier chip colors live in theme.css (.cc-*) so they flip with dark mode.
-const ATS_SLUGS = new Set(['greenhouse', 'workday', 'lever', 'ashby', 'phenom', 'oraclehcm', 'smartrecruiters', 'rippling', 'amazon', 'eightfold', 'talentbrew', 'meta', 'google', 'uber'])
+const ATS_SLUGS = new Set(['greenhouse', 'workday', 'lever', 'ashby', 'comeet', 'phenom', 'oraclehcm', 'smartrecruiters', 'rippling', 'amazon', 'eightfold', 'talentbrew', 'meta', 'google', 'uber'])
 const atsShort = (detected) => (detected || 'Generic')
   .replace(' API', '').replace(' AJAX', '').replace(' (Playwright)', '').replace(' Careers', '')
 const atsSlug = (short) => { const s = (short || 'generic').toLowerCase().replace(/[^a-z0-9]/g, ''); return 'cc-' + (ATS_SLUGS.has(s) ? s : 'generic') }
@@ -74,6 +74,7 @@ const detectAts = (url) => {
   if (url.toLowerCase().includes('jobs.lever.co/')) return 'Lever'
   if (url.toLowerCase().includes('/search-jobs/results?')) return 'TalentBrew'
   if (hostMatches(url, 'jobs.ashbyhq.com')) return 'Ashby'
+  if (hostMatches(url, 'comeet.com') && /^https?:$/i.test(new URL(url).protocol) && /^\/jobs\/[\w.-]+\/[\w.-]+(?:\/|$)/i.test(new URL(url).pathname)) return 'Comeet'
   if (hostMatches(url, 'greenhouse.io')) return 'Greenhouse'
   if (hostMatches(url, 'ats.rippling.com') || (hostMatches(url, 'rippling.com') && pathHas(url, '/careers'))) return 'Rippling'
   if (hostMatches(url, 'jobs.smartrecruiters.com', 'careers.smartrecruiters.com', 'api.smartrecruiters.com')) return 'SmartRecruiters'

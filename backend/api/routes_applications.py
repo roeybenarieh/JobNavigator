@@ -218,6 +218,19 @@ async def _cache_job_page(job_id: str, url: str):
         _set_job_cache_error(job_id, f"unsafe URL: {e}")
         return
 
+    # A Comeet posting is read from its Careers API: the page behind its link is a shell (see
+    # _fetch_job_description), and the API's answer is final.
+    from backend.scraper.ats.comeet import ComeetPositionError, fetch_position_html, is_comeet
+    if is_comeet(url):
+        import httpx
+        try:
+            clean_html, text = _extract_clean_content(await fetch_position_html(url))
+        except (ComeetPositionError, httpx.HTTPError) as e:
+            _set_job_cache_error(job_id, f"comeet: {e}")
+            return
+        _store_cached_page(job_id, clean_html, text, None, url)
+        return
+
     # Track the last error so it can be surfaced to the UI via job.cache_error
     last_error: str | None = None
     clean_html, text = "", ""

@@ -61,6 +61,7 @@
   --cc-workday-bg:#f6eee0; --cc-workday-fg:#8a5c22;
   --cc-lever-bg:#e3efee; --cc-lever-fg:#2f6a62;
   --cc-ashby-bg:#f3e8f0; --cc-ashby-fg:#7a4066;
+  --cc-comeet-bg:#e2ecf7; --cc-comeet-fg:#2f5f8a;
   --cc-phenom-bg:#edeaf6; --cc-phenom-fg:#5a4488;
   --cc-oraclehcm-bg:#f7ebe7; --cc-oraclehcm-fg:#96402f;
   --cc-smartrecruiters-bg:#e8eef6; --cc-smartrecruiters-fg:#3a5a86;
@@ -467,6 +468,7 @@
   --cc-workday-bg:#3a3021; --cc-workday-fg:#d3b083;
   --cc-lever-bg:#1f3432; --cc-lever-fg:#96c8c0;
   --cc-ashby-bg:#392a34; --cc-ashby-fg:#d3aac4;
+  --cc-comeet-bg:#1e2d3d; --cc-comeet-fg:#9cc3e6;
   --cc-phenom-bg:#2d2a3d; --cc-phenom-fg:#b7abdd;
   --cc-oraclehcm-bg:#3d2823; --cc-oraclehcm-fg:#dba393;
   --cc-smartrecruiters-bg:#232f3f; --cc-smartrecruiters-fg:#a3bedd;
@@ -1973,6 +1975,7 @@
 .jn-v2 .cc-workday{background:var(--cc-workday-bg);color:var(--cc-workday-fg)}
 .jn-v2 .cc-lever{background:var(--cc-lever-bg);color:var(--cc-lever-fg)}
 .jn-v2 .cc-ashby{background:var(--cc-ashby-bg);color:var(--cc-ashby-fg)}
+.jn-v2 .cc-comeet{background:var(--cc-comeet-bg);color:var(--cc-comeet-fg)}
 .jn-v2 .cc-phenom{background:var(--cc-phenom-bg);color:var(--cc-phenom-fg)}
 .jn-v2 .cc-oraclehcm{background:var(--cc-oraclehcm-bg);color:var(--cc-oraclehcm-fg)}
 .jn-v2 .cc-smartrecruiters{background:var(--cc-smartrecruiters-bg);color:var(--cc-smartrecruiters-fg)}

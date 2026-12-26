@@ -14,7 +14,7 @@ from backend.scraper._shared.filters import _apply_company_filters
 from backend.scraper._shared.dedup import make_external_id, make_content_hash, mark_ignored, _normalize_url
 from backend.scraper._shared.posting_links import counts_as_new
 from backend.scraper.ats import (
-    workday, greenhouse, lever, ashby, oracle_hcm,
+    workday, greenhouse, lever, ashby, oracle_hcm, comeet,
     phenom, talentbrew, rippling, smartrecruiters, meta, google, amazon, uber, generic,
 )
 from backend.scraper.ats._descriptions import _fetch_descriptions_parallel
@@ -38,6 +38,8 @@ async def _dispatch_ats(url: str, debug: bool = False, shared_browser=None, max_
         return await workday.scrape(url, debug=debug)
     if ashby.is_ashby(url):
         return await ashby.scrape(url, debug=debug)
+    if comeet.is_comeet(url):
+        return await comeet.scrape(url, debug=debug)
     if greenhouse.is_greenhouse(url):
         return await greenhouse.scrape(url, debug=debug)
     if rippling.is_rippling(url):
@@ -154,7 +156,7 @@ def _needs_browser(urls):
             continue
         if (phenom.is_phenom(u) or talentbrew.is_talentbrew(u) or oracle_hcm.is_oracle_hcm(u)
                 or lever.is_lever(u) or workday.is_workday(u) or ashby.is_ashby(u)
-                or greenhouse.is_greenhouse(u) or rippling.is_rippling(u)
+                or comeet.is_comeet(u) or greenhouse.is_greenhouse(u) or rippling.is_rippling(u)
                 or smartrecruiters.is_smartrecruiters(u) or amazon.is_amazon(u) or uber.is_uber(u)):
             continue
         # Meta, Google, levels.fyi, or generic Playwright — needs browser
@@ -181,6 +183,7 @@ async def _fetch_postings(company, target_urls: list, browser) -> tuple[list, li
             if (phenom.is_phenom(target_url) or talentbrew.is_talentbrew(target_url)
                     or oracle_hcm.is_oracle_hcm(target_url) or lever.is_lever(target_url)
                     or workday.is_workday(target_url) or ashby.is_ashby(target_url)
+                    or comeet.is_comeet(target_url)
                     or greenhouse.is_greenhouse(target_url) or rippling.is_rippling(target_url)
                     or smartrecruiters.is_smartrecruiters(target_url)
                     or amazon.is_amazon(target_url) or uber.is_uber(target_url)

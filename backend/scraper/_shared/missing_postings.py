@@ -2,7 +2,7 @@
 two full scrapes in a row is marked closed (open_state); one that comes back is open again.
 
 - Only full scrapes count: every link read by an API that returns the whole board (Greenhouse,
-  Lever, Ashby, Rippling, SmartRecruiters, Workday, Oracle HCM, Phenom) and no link failed. Boards
+  Lever, Ashby, Comeet, Rippling, SmartRecruiters, Workday, Oracle HCM, Phenom) and no link failed. Boards
   read page by page up to a cap (Meta, Google, Amazon, Uber, generic pages) never count.
 - A scrape that sees less than `MIN_SHARE` of the last full scrape's postings does not count
   either (a page that failed half way); the next one compares with the smaller number.
@@ -40,11 +40,11 @@ def _date_window(url: str) -> bool:
 
 
 def _full_board(url: str) -> bool:
-    from backend.scraper.ats import (ashby, greenhouse, lever, oracle_hcm, phenom, rippling,
+    from backend.scraper.ats import (ashby, comeet, greenhouse, lever, oracle_hcm, phenom, rippling,
                                      smartrecruiters, workday)
     if _date_window(url):
         return False
-    return any(is_(url) for is_ in (greenhouse.is_greenhouse, lever.is_lever, ashby.is_ashby,
+    return any(is_(url) for is_ in (greenhouse.is_greenhouse, lever.is_lever, ashby.is_ashby, comeet.is_comeet,
                                     rippling.is_rippling, smartrecruiters.is_smartrecruiters,
                                     workday.is_workday, oracle_hcm.is_oracle_hcm, phenom.is_phenom))
 

@@ -12,6 +12,7 @@ import httpx
 from bs4 import BeautifulSoup
 
 from backend.scraper._shared.bot_wall import is_bot_wall, is_placeholder_page
+from backend.scraper._shared.html_text import html_to_text
 from backend.scraper._shared.browser import _USER_AGENT
 from backend.scraper._shared.urls import host_matches as _host_matches
 
@@ -98,6 +99,16 @@ async def _fetch_job_description(url: str, job: dict = None) -> str | None:
     except UnsafeURLError as e:
         logger.warning(f"Rejected unsafe JD URL {url!r}: {e}")
         return None
+
+    # Comeet's page is a shell the browser fills in; its Careers API holds the posting. That answer is
+    # final: a refusal is not read as a page, which is how the shell became a job's description.
+    from backend.scraper.ats.comeet import ComeetPositionError, fetch_position_html, is_comeet
+    if is_comeet(url):
+        try:
+            return html_to_text(await fetch_position_html(url))
+        except (ComeetPositionError, httpx.HTTPError) as e:
+            logger.info(f"Comeet has no posting at {url}: {e}")
+            return None
 
     # Try ATS-specific fetchers first (SPA pages won't work with plain HTTP)
     try:

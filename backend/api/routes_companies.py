@@ -31,6 +31,7 @@ def detect_scrape_type(url: str) -> str:
     from backend.scraper.ats.phenom import is_phenom as _is_phenom_post
     from backend.scraper.ats.talentbrew import is_talentbrew as _is_talentbrew_ajax
     from backend.scraper.ats.ashby import is_ashby as _is_ashby
+    from backend.scraper.ats.comeet import is_comeet as _is_comeet
     from backend.scraper.ats.greenhouse import is_greenhouse as _is_greenhouse
     from backend.scraper.ats.rippling import is_rippling as _is_rippling
     from backend.scraper.ats.amazon import is_amazon as _is_amazon
@@ -49,6 +50,8 @@ def detect_scrape_type(url: str) -> str:
         return "TalentBrew AJAX"
     if _is_ashby(url):
         return "Ashby API"
+    if _is_comeet(url):
+        return "Comeet API"
     if _is_greenhouse(url):
         return "Greenhouse API"
     if _is_rippling(url):
@@ -516,6 +519,10 @@ async def test_scrape_company(company_id: str, db: Session = Depends(get_db)):
         is_ashby as _is_ashby,
         scrape as _scrape_ashby,
     )
+    from backend.scraper.ats.comeet import (
+        is_comeet as _is_comeet,
+        scrape as _scrape_comeet,
+    )
     from backend.scraper.ats.greenhouse import (
         is_greenhouse as _is_greenhouse,
         scrape as _scrape_greenhouse,
@@ -609,6 +616,12 @@ async def test_scrape_company(company_id: str, db: Session = Depends(get_db)):
                     all_jobs.extend(jobs)
                     all_rejected.extend(rejected)
                     urls_scraped.append(f"{target_url[:80]}... ({len(jobs)} found via Ashby API)")
+                    continue
+                if _is_comeet(target_url):
+                    jobs, rejected = await _scrape_comeet(target_url, debug=True)
+                    all_jobs.extend(jobs)
+                    all_rejected.extend(rejected)
+                    urls_scraped.append(f"{target_url[:80]}... ({len(jobs)} found via Comeet API)")
                     continue
                 if _is_greenhouse(target_url):
                     jobs, rejected = await _scrape_greenhouse(target_url, debug=True)
