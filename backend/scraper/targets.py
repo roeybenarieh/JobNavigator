@@ -272,13 +272,13 @@ def _norm(text) -> str:
 def search_key(search) -> tuple:
     mode = search.search_mode or "keyword"
     if mode == "keyword":
-        from backend.countries import DEFAULT_COUNTRY
+        from backend.countries import DEFAULT_COUNTRY, is_any_country
         return (
             "keyword",
             tuple(sorted({s for s in (search.sources or []) if s != "direct"})),
             _norm(search.search_term),
             _norm(search.location),
-            _norm(search.country or DEFAULT_COUNTRY),
+            "" if is_any_country(search.country) else _norm(search.country or DEFAULT_COUNTRY),
             _norm(search.job_type or "fulltime"),
             search.is_remote,
         )

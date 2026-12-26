@@ -14,6 +14,17 @@ from typing import Optional
 # jobspy country name, so `Country("usa")` always accepts it.
 DEFAULT_COUNTRY = "usa"
 
+# A keyword search may have no country at all: the empty string, kept apart from None (a row
+# an old migration left unset, which still reads as DEFAULT_COUNTRY). With no country the
+# location text goes to LinkedIn and Google as typed. Indeed fans out across supported
+# countries and ignores location; Glassdoor and ZipRecruiter still need one country.
+COUNTRY_FREE_BOARDS = ("linkedin", "google", "indeed", "direct")
+
+
+def is_any_country(country) -> bool:
+    """True for a stored country of "" (any country); None and every real name are False."""
+    return country is not None and not str(country).strip()
+
 # Routing values for other boards, not places a user picks: up to jobspy 1.3
 # US_CANADA belonged to ZipRecruiter and WORLDWIDE to LinkedIn (1.4 dropped
 # both). Neither selects an Indeed domain, so both stay out of the list.
@@ -151,6 +162,8 @@ def compose_location(location, country) -> str:
     guest endpoint and the public /jobs/search page returned the same rows with
     and without `f_WT=2`. The forms say so.
     """
+    if is_any_country(country):
+        return str(location or "").strip()
     place, _ = split_country_suffix(location)
     labels = dict(supported_countries())
     # A stored country that jobspy no longer knows falls back the same way

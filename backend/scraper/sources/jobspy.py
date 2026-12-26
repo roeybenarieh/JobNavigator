@@ -2,6 +2,7 @@
 import asyncio
 import json
 import logging
+import threading
 import re
 import time
 from datetime import datetime, timezone
@@ -132,10 +133,11 @@ def jobspy_kwargs(search, proxy_url: str = None) -> dict:
     jobspy 1.4 rejects a country it does not know with a ValueError for the whole call; a
     search saved with a country it has since dropped says so instead of searching the US.
     """
-    from backend.countries import normalize_country
+    from backend.countries import is_any_country, normalize_country
     sources = [s for s in (search.sources or []) if s != "direct"]
-    country = normalize_country(search.country or DEFAULT_COUNTRY)
-    if country is None:
+    any_country = is_any_country(search.country)
+    country = None if any_country else normalize_country(search.country or DEFAULT_COUNTRY)
+    if country is None and not any_country:
         raise ValueError(f"Indeed has no site for the country {search.country!r} any more; "
                          f"pick another country for this search")
     kwargs = {
@@ -145,14 +147,69 @@ def jobspy_kwargs(search, proxy_url: str = None) -> dict:
         "results_wanted": search.results_wanted or 50,
         "hours_old": search.hours_old or 24,
         "job_type": search.job_type or "fulltime",
-        "country_indeed": country,
         "verbose": 2,
     }
+    if country is not None:
+        kwargs["country_indeed"] = country
     if search.is_remote is not None:
         kwargs["is_remote"] = search.is_remote
     if proxy_url:
         kwargs["proxies"] = [proxy_url]
     return kwargs
+
+
+def _indeed_countries():
+    """Countries supported by the installed Indeed scraper."""
+    from jobspy.indeed.constant import country_codes
+    return [str(country.value) for country in country_codes]
+
+
+_WORLDWIDE_INDEED_LOCK = threading.Lock()
+
+
+def fetch_jobspy(search, kwargs, scrape_jobs):
+    """Fetch a keyword search, expanding worldwide Indeed into country requests.
+
+    Other boards are fetched once. Country failures are retained under the existing
+    Indeed error key; a 403 or 429 stops the fan-out and names the untried countries.
+    """
+    from backend.countries import is_any_country
+    if not is_any_country(search.country) or "indeed" not in kwargs["site_name"]:
+        frame = scrape_jobs(**kwargs)
+        return frame, _errors_of(frame)
+
+    import pandas as pd
+    frames, errors, failures = [], {}, []
+    others = [s for s in kwargs["site_name"] if s != "indeed"]
+    if others:
+        frame = scrape_jobs(**{**kwargs, "site_name": others})
+        errors.update(_errors_of(frame))
+        if frame is not None and not frame.empty:
+            frames.append(frame)
+
+    countries = _indeed_countries()
+    with _WORLDWIDE_INDEED_LOCK:
+        for index, country in enumerate(countries):
+            try:
+                frame = scrape_jobs(**{**kwargs, "site_name": ["indeed"],
+                                       "country_indeed": country, "location": ""})
+                failure = _errors_of(frame).get("indeed")
+            except Exception as exc:
+                failure, frame = str(exc), None
+            if failure:
+                failures.append(f"{country}: {failure}")
+                if re.search(r"\b(?:403|429)\b", failure):
+                    remaining = countries[index + 1:]
+                    if remaining:
+                        failures.append("not attempted: " + ", ".join(remaining))
+                    break
+            if frame is not None and not frame.empty:
+                frame = frame.copy()
+                frame["_jn_indeed_country"] = country
+                frames.append(frame)
+    if failures:
+        errors["indeed"] = "; ".join(failures)
+    return (pd.concat(frames, ignore_index=True) if frames else pd.DataFrame()), errors
 
 
 def _merge_source_errors(breakdown: dict, errors: dict) -> dict:
@@ -295,8 +352,8 @@ def trim_postings(jobs_df, results_wanted: int, hours_old: int,
     - hours_old: rows whose `date_posted` is older than the account's window are dropped.
       JobSpy dates are day-granular, so the cut is too (a row posted on the cutoff day is
       kept); a row without a date is kept, as JobSpy itself would have returned it.
-    - results_wanted: JobSpy's limit is per board, so the first N rows of each board are
-      kept, in the order the boards returned them.
+    - results_wanted: JobSpy's limit is per board, and per country for a worldwide
+      Indeed search, so the first N rows of each board/country are kept.
     Nothing is touched when the account's values equal the fetched ones."""
     import pandas as pd
     from datetime import timedelta
@@ -308,7 +365,10 @@ def trim_postings(jobs_df, results_wanted: int, hours_old: int,
         jobs_df = jobs_df[posted.isna() | (posted >= cutoff)]
     if results_wanted and fetched_results and results_wanted < fetched_results and not jobs_df.empty:
         if "site" in jobs_df.columns:
-            jobs_df = jobs_df.groupby("site", sort=False, group_keys=False).head(results_wanted)
+            keys = ["site"]
+            if "_jn_indeed_country" in jobs_df.columns:
+                keys.append("_jn_indeed_country")
+            jobs_df = jobs_df.groupby(keys, sort=False, group_keys=False, dropna=False).head(results_wanted)
         else:
             jobs_df = jobs_df.head(results_wanted)
     return jobs_df
@@ -340,8 +400,7 @@ def _run_sync(search, proxy_url: str = None, shared=None) -> dict:
 
         if shared is None:
             logger.info(f"Running JobSpy search: {search.name} — term='{search.search_term}', sources={sources}")
-            jobs_df = scrape_jobs(**kwargs)
-            captured = _errors_of(jobs_df)
+            jobs_df, captured = fetch_jobspy(search, kwargs, scrape_jobs)
         else:
             own_results, own_hours = kwargs["results_wanted"], kwargs["hours_old"]
             kwargs["results_wanted"] = shared.params.get("results_wanted") or own_results
@@ -350,8 +409,7 @@ def _run_sync(search, proxy_url: str = None, shared=None) -> dict:
             def _fetch():
                 logger.info(f"Running shared JobSpy search: {search.name} — term='{search.search_term}', "
                             f"sources={sources}, results={kwargs['results_wanted']}, hours={kwargs['hours_old']}")
-                df = scrape_jobs(**kwargs)
-                return df, _errors_of(df)
+                return fetch_jobspy(search, kwargs, scrape_jobs)
             jobs_df, captured = shared.get_sync(_fetch)
             jobs_df = trim_postings(jobs_df, own_results, own_hours,
                                     kwargs["results_wanted"], kwargs["hours_old"])

@@ -174,7 +174,7 @@ const DEFAULT_COUNTRY = 'usa'
 const draftOf = (s) => ({
   name: s.name || '', search_mode: s.search_mode || 'keyword',
   search_term: s.search_term || '', direct_url: s.direct_url || '',
-  location: s.location || '', country: s.country || DEFAULT_COUNTRY,
+  location: s.location || '', country: s.country ?? DEFAULT_COUNTRY,
   is_remote: s.is_remote === true ? 'true' : s.is_remote === false ? 'false' : '',
   job_type: s.job_type || 'fulltime', hours_old: s.hours_old ?? 24, results_wanted: s.results_wanted ?? 50,
   max_pages: s.max_pages ?? 50, min_fit_score: s.min_fit_score ?? 0, require_salary: !!s.require_salary,
@@ -231,7 +231,8 @@ const toPayload = (d) => {
   // for levels_fyi / jobright / freehire / extension searches means nothing.
   if (d.search_mode === 'keyword' || d.search_mode === 'apify') {
     p.location = d.location || ''
-    p.country = d.country || DEFAULT_COUNTRY
+    // '' is "any country" on a keyword search; Apify still needs a country.
+    p.country = d.search_mode === 'keyword' ? (d.country ?? DEFAULT_COUNTRY) : (d.country || DEFAULT_COUNTRY)
   }
   // Creative boards and Eluta take a city name; Himalayas and Behance read Country.
   if (d.search_mode === 'creative' || d.search_mode === 'himalayas' || d.search_mode === 'eluta') {
@@ -317,8 +318,8 @@ function ConfigForm({ d, set }) {
       <Cell key="term" label="Search term" mono value={d.search_term} onChange={(v) => set({ search_term: v })} placeholder="e.g. technical program manager" />,
       <Cell key="loc" label="Location" value={d.location} onChange={(v) => set({ location: v })} placeholder="e.g. Toronto"
         sub="A city or a region. Country adds the country. For remote work set Remote and leave this empty." />,
-      <Cell key="ctry" label="Country" value={d.country} options={countries} onChange={(v) => set({ country: v })}
-        sub="The only country source. Every board receives it." />,
+      <Cell key="ctry" label="Country" value={d.country} options={[['', 'Any country'], ...countries]} onChange={(v) => set({ country: v })}
+        sub="Any country searches Indeed in each supported country (ignoring Location); LinkedIn and Google use Location as typed. Glassdoor and ZipRecruiter need a country." />,
       <Cell key="rem" label="Remote" value={d.is_remote} options={[['', 'Any'], ['true', 'Remote only'], ['false', 'On-site only']]} onChange={(v) => set({ is_remote: v })}
         sub="Indeed, Glassdoor and Google apply it. LinkedIn ignores it without login, so LinkedIn rows can be on-site." />,
       <Cell key="jt" label="Job type" value={d.job_type} options={[['fulltime', 'Full-time'], ['parttime', 'Part-time'], ['contract', 'Contract']]} onChange={(v) => set({ job_type: v })} />,

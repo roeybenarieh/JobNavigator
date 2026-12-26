@@ -1067,7 +1067,7 @@ def _strip_country_from_search_location(db):
     parameter when the text is empty, so rewriting its rows would move this same
     defect to a board this change never measured.
     """
-    from backend.countries import split_country_suffix
+    from backend.countries import is_any_country, split_country_suffix
     from backend.models.db import Search
 
     changed = 0
@@ -1075,6 +1075,8 @@ def _strip_country_from_search_location(db):
         Search.location.isnot(None), Search.search_mode == "keyword"
     ).all()
     for search in rows:
+        if is_any_country(search.country):
+            continue      # no country source: the location text is sent exactly as typed
         place, found = split_country_suffix(search.location)
         if found is None:
             continue

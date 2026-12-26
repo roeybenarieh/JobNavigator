@@ -308,3 +308,172 @@ def test_indeed_host_reads_the_indeed_scrapers_own_tables():
     assert indeed_host("germany") == "de.indeed.com"
     assert indeed_host("malaysia") == "malaysia.indeed.com"
     assert indeed_host("atlantis") is None
+
+
+# ── a keyword search may have no country at all ──────────────────────────────
+# "" = any country: the location text goes to the boards as typed and Indeed's
+# country_indeed is not sent. None stays what an old migration left: the default.
+
+def test_compose_location_with_no_country_sends_the_text_as_typed():
+    from backend.countries import compose_location
+
+    assert compose_location("Europe", "") == "Europe"
+    assert compose_location("Berlin, Germany", "") == "Berlin, Germany"
+    assert compose_location("", "") == ""
+    assert compose_location(None, "") == ""
+    # the old rule is untouched for a real country and for an unset (None) one
+    assert compose_location("Toronto", "canada") == "Toronto, Canada"
+    assert compose_location("Berlin, Germany", None) == "Berlin, United States"
+
+
+def test_is_any_country_tells_empty_from_unset():
+    from backend.countries import is_any_country
+
+    assert is_any_country("") and is_any_country("  ")
+    assert not is_any_country(None)
+    assert not is_any_country("usa")
+
+
+def test_scrape_with_no_country_sends_no_country_indeed(test_db, monkeypatch):
+    from backend.scraper.sources.jobspy import _run_sync
+
+    calls = []
+    _record_kwargs(monkeypatch, calls)
+    _run_sync(_search(test_db, sources=["linkedin", "google"], location="Europe", country=""))
+
+    assert calls, "scrape_jobs was never called"
+    assert "country_indeed" not in calls[0]
+    assert calls[0]["location"] == "Europe"
+
+
+def test_an_unset_country_still_reads_as_usa(test_db, monkeypatch):
+    from backend.scraper.sources.jobspy import _run_sync
+
+    calls = []
+    _record_kwargs(monkeypatch, calls)
+    _run_sync(_with_null_country(test_db, _search(test_db, sources=["indeed"])))
+
+    assert calls[0]["country_indeed"] == "usa"
+
+
+def test_create_accepts_no_country_with_linkedin_and_google(api_client, test_db):
+    _first_run_auth(test_db)
+    resp = api_client.post("/api/searches", json=_payload(
+        country="", location="Europe", sources=["linkedin", "google"]))
+    assert resp.status_code == 200, f"Unexpected {resp.status_code}: {resp.text}"
+    assert resp.json()["country"] == ""
+    assert resp.json()["location"] == "Europe"
+
+
+def test_create_with_no_country_keeps_a_country_named_in_the_location(api_client, test_db):
+    _first_run_auth(test_db)
+    resp = api_client.post("/api/searches", json=_payload(
+        country="", location="Berlin, Germany", sources=["linkedin"]))
+    assert resp.status_code == 200, f"Unexpected {resp.status_code}: {resp.text}"
+    assert resp.json()["location"] == "Berlin, Germany"
+
+
+def test_create_refuses_no_country_with_boards_that_need_one(api_client, test_db):
+    """The default ZipRecruiter source requires a country; Indeed can search all supported countries."""
+    _first_run_auth(test_db)
+    resp = api_client.post("/api/searches", json=_payload(country=""))
+    assert resp.status_code == 400, f"Unexpected {resp.status_code}: {resp.text}"
+    detail = resp.json()["detail"]
+    assert detail.endswith("zip_recruiter need a country. Pick a country or remove those boards")
+
+    resp = api_client.post("/api/searches", json=_payload(country="", sources=["linkedin", "glassdoor"]))
+    assert resp.status_code == 400 and "glassdoor" in resp.json()["detail"]
+
+
+def test_a_mode_other_than_keyword_still_needs_a_country(api_client, test_db):
+    from backend.scraper.sources.apify import PRESETS
+
+    _first_run_auth(test_db)
+    resp = api_client.post("/api/searches", json=_payload(
+        search_mode="apify", country="", sources=[next(iter(PRESETS))]))
+    assert resp.status_code == 400, f"Unexpected {resp.status_code}: {resp.text}"
+
+
+def test_patch_to_no_country_needs_the_boards_in_the_same_request(api_client, test_db):
+    _first_run_auth(test_db)
+    search = _search(test_db, sources=["linkedin", "zip_recruiter"], country="usa")
+
+    resp = api_client.patch(f"/api/searches/{search.id}", json={"country": ""})
+    assert resp.status_code == 400, f"Unexpected {resp.status_code}: {resp.text}"
+    test_db.refresh(search)
+    assert search.country == "usa", "a rejected write must leave the row alone"
+
+    resp = api_client.patch(f"/api/searches/{search.id}", json={"country": "", "sources": ["linkedin"]})
+    assert resp.status_code == 200, f"Unexpected {resp.status_code}: {resp.text}"
+    assert resp.json()["country"] == ""
+
+
+def test_patching_another_field_never_turns_no_country_into_usa(api_client, test_db):
+    _first_run_auth(test_db)
+    search = _search(test_db, sources=["linkedin"], country="", location="Europe")
+
+    resp = api_client.patch(f"/api/searches/{search.id}", json={"active": False, "location": "Berlin, Germany"})
+    assert resp.status_code == 200, f"Unexpected {resp.status_code}: {resp.text}"
+    assert resp.json()["country"] == ""
+    assert resp.json()["location"] == "Berlin, Germany"
+
+
+def test_patch_cannot_add_a_country_bound_board_to_a_no_country_search(api_client, test_db):
+    _first_run_auth(test_db)
+    search = _search(test_db, sources=["linkedin"], country="")
+    resp = api_client.patch(f"/api/searches/{search.id}", json={"sources": ["linkedin", "glassdoor"]})
+    assert resp.status_code == 400, f"Unexpected {resp.status_code}: {resp.text}"
+
+
+def test_switch_from_any_country_to_apify_requires_a_country(api_client, test_db):
+    from backend.scraper.sources.apify import PRESETS
+
+    _first_run_auth(test_db)
+    search = _search(test_db, sources=["linkedin"], country="")
+    board = next(iter(PRESETS))
+    resp = api_client.patch(
+        f"/api/searches/{search.id}", json={"search_mode": "apify", "sources": [board]})
+    assert resp.status_code == 400
+
+    resp = api_client.patch(
+        f"/api/searches/{search.id}",
+        json={"search_mode": "apify", "sources": [board], "country": "germany"})
+    assert resp.status_code == 200
+
+
+def test_the_startup_location_cleanup_leaves_a_no_country_search_alone(test_db):
+    from backend.seed import _strip_country_from_search_location
+
+    free = _search(test_db, sources=["linkedin"], country="", location="Berlin, Germany")
+    bound = _search(test_db, sources=["indeed"], country="germany", location="Berlin, Germany")
+    _strip_country_from_search_location(test_db)
+    test_db.refresh(free)
+    test_db.refresh(bound)
+
+    assert free.location == "Berlin, Germany"
+    assert bound.location == "Berlin"
+
+
+def test_a_no_country_search_does_not_share_a_fetch_with_a_usa_one(test_db):
+    from backend.scraper.targets import search_key
+
+    free = _search(test_db, sources=["linkedin"], country="", location="Europe")
+    usa = _search(test_db, sources=["linkedin"], country="usa", location="Europe")
+    assert search_key(free) != search_key(usa)
+
+
+def test_worldwide_indeed_preview_queries_each_country(api_client, test_db, monkeypatch):
+    from backend.scraper.sources import jobspy as source
+
+    _first_run_auth(test_db)
+    search = _search(test_db, sources=["linkedin", "indeed"], country="", location="Europe")
+    monkeypatch.setattr(source, "_indeed_countries", lambda: ["canada", "germany"])
+    calls = []
+    _record_kwargs(monkeypatch, calls)
+    resp = api_client.post(f"/api/searches/{search.id}/test")
+    assert resp.status_code == 200, resp.text
+    assert [(call["site_name"], call.get("country_indeed"), call["location"]) for call in calls] == [
+        (["linkedin"], None, "Europe"),
+        (["indeed"], "canada", ""),
+        (["indeed"], "germany", ""),
+    ]

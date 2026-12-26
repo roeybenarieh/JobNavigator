@@ -8,8 +8,8 @@ from fastapi.responses import JSONResponse
 from pydantic import BaseModel
 from sqlalchemy.orm import Session
 from sqlalchemy.exc import IntegrityError
-from backend.countries import (DEFAULT_COUNTRY, normalize_country,
-                               split_country_suffix, supported_countries)
+from backend.countries import (COUNTRY_FREE_BOARDS, DEFAULT_COUNTRY, is_any_country,
+                               normalize_country, split_country_suffix, supported_countries)
 from backend.models.db import get_db, Search, ScrapeLog, Job, is_acknowledged
 from backend.accounts.settings import get_setting
 from backend.scraper import search_modes as _modes
@@ -191,8 +191,13 @@ def _apify_sources(sources) -> list:
     return sources
 
 
-def _validated_country(value) -> str:
-    """The stored form of a country name, or 400. An unknown name would otherwise reach jobspy and raise mid-scrape."""
+def _validated_country(value, allow_any: bool = False) -> str:
+    """The stored form of a country name, or 400. An unknown name would otherwise reach jobspy and raise mid-scrape.
+
+    With `allow_any` (keyword searches) an empty value means "any country" and is stored as "":
+    the location text then goes to the boards as typed."""
+    if allow_any and is_any_country(value):
+        return ""
     name = normalize_country(value)
     if not name:
         raise HTTPException(
@@ -211,7 +216,11 @@ def _validated_location(location, country) -> str:
     wrong-country scrape — "Canada" with country "usa" would query "United
     States" and store US rows. The write path refuses the pair instead of
     choosing one side for the user.
+
+    With no country ("") the text is sent as typed, so there is nothing to agree with.
     """
+    if is_any_country(country):
+        return location
     named = split_country_suffix(location)[1]
     if named and named != country:
         raise HTTPException(
@@ -222,17 +231,31 @@ def _validated_location(location, country) -> str:
     return location
 
 
+def _any_country_boards(mode, country, sources) -> None:
+    """400 when a keyword search with no country lists a board that needs one (Glassdoor and
+    ZipRecruiter pick their site from the country), so a saved search never runs a board blind."""
+    if mode is None or mode.key != "keyword" or not is_any_country(country):
+        return
+    needs_country = [s for s in (sources or []) if s not in COUNTRY_FREE_BOARDS]
+    if needs_country:
+        raise HTTPException(
+            status_code=400,
+            detail=f"A search with no country can only use {', '.join(b for b in COUNTRY_FREE_BOARDS if b != 'direct')}; "
+                   f"{', '.join(map(str, needs_country))} need a country. Pick a country or remove those boards")
+
+
 @router.post("")
 def create_search(data: SearchCreate, db: Session = Depends(get_db)):
     payload = data.model_dump()
     mode = _writable_mode(payload.get("search_mode") or "keyword")
     payload["search_mode"] = mode.key
-    payload["country"] = _validated_country(payload["country"])
+    payload["country"] = _validated_country(payload["country"], allow_any=mode.key == "keyword")
     # Only the modes that send location with country to the board (JobSpy, Apify) check the
     # pair; for the URL-driven modes country means nothing and must not reject a row.
     if mode.uses_country:
         payload["location"] = _validated_location(payload["location"], payload["country"])
     payload["sources"] = _sources_for(mode.key, payload.get("sources"))
+    _any_country_boards(mode, payload["country"], payload["sources"])
     if mode.boards == "apify":
         from backend.scraper.sources.apify import clamp_results
         payload["sources"] = _apify_sources(payload.get("sources"))
@@ -281,7 +304,9 @@ def update_search(search_id: str, updates: dict, db: Session = Depends(get_db)):
         "require_salary", "auto_scoring_depth", "run_interval_minutes",
     }
     if "country" in updates:
-        updates["country"] = _validated_country(updates["country"])
+        target_mode = _modes.get_mode(updates.get("search_mode", search.search_mode))
+        updates["country"] = _validated_country(
+            updates["country"], allow_any=target_mode is not None and target_mode.key == "keyword")
     current = _modes.get_mode(search.search_mode)
     if "search_mode" in updates:
         wanted = updates["search_mode"] or "keyword"
@@ -299,11 +324,16 @@ def update_search(search_id: str, updates: dict, db: Session = Depends(get_db)):
     # The pair is validated, not one field: a patch may carry either one, and the
     # other keeps its stored value. This runs before the writes, so a rejected
     # patch leaves the row alone.
+    country_now = updates.get("country", search.country)
+    if switching_mode and mode is not None and mode.uses_country and mode.key != "keyword":
+        _validated_country(DEFAULT_COUNTRY if country_now is None else country_now)
     if mode is not None and mode.uses_country and ("location" in updates or "country" in updates):
         _validated_location(
             updates.get("location", search.location),
-            updates.get("country", search.country) or DEFAULT_COUNTRY,
+            DEFAULT_COUNTRY if country_now is None else country_now,
         )
+    if "country" in updates or "sources" in updates or switching_mode:
+        _any_country_boards(mode, country_now, updates["sources"] if "sources" in updates else search.sources)
     if mode is not None and mode.boards == "apify":
         from backend.scraper.sources.apify import clamp_results
         switching = search.search_mode != mode.key
@@ -505,7 +535,7 @@ async def test_search(search_id: str, db: Session = Depends(get_db)):
 
     proxy_url = get_setting(db, "proxy_url") or None
 
-    from backend.scraper.sources.jobspy import _board_errors, _errors_of, jobspy_kwargs
+    from backend.scraper.sources.jobspy import _board_errors, fetch_jobspy, jobspy_kwargs
     try:
         kwargs = jobspy_kwargs(search, proxy_url)
     except ValueError as e:
@@ -513,7 +543,7 @@ async def test_search(search_id: str, db: Session = Depends(get_db)):
 
     start = time.time()
     try:
-        jobs_df = await asyncio.to_thread(scrape_jobs, **kwargs)
+        jobs_df, errors = await asyncio.to_thread(fetch_jobspy, search, kwargs, scrape_jobs)
     except Exception:
         logger.exception("JobSpy scrape_jobs failed during test for search %s", search.name)
         return {
@@ -533,7 +563,7 @@ async def test_search(search_id: str, db: Session = Depends(get_db)):
 
     duration = round(time.time() - start, 1)
     # {board: text} for each board that failed; source_breakdown keeps its shape.
-    source_errors = _board_errors(_errors_of(jobs_df), jobs_df, sources)
+    source_errors = _board_errors(errors, jobs_df, sources)
 
     if jobs_df is None or jobs_df.empty:
         return {
