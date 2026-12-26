@@ -1,5 +1,6 @@
 """LinkedIn session (Voyager cookie) status and refresh; the login is gated behind
 LinkedIn's email-PIN checkpoint, so a refresh parks in `awaiting_pin` until the code is posted back here."""
+import json
 import logging
 import os
 import time
@@ -130,3 +131,81 @@ def session_pin(body: PinIn, which: Which = "mock"):
     with open(rls.pin_file(which), "w") as f:
         f.write(digits)
     return {"ok": True}
+
+
+class CookieIn(BaseModel):
+    li_at: str
+    jsessionid: str | None = None
+
+
+_COOKIE_MIN, _COOKIE_MAX = 20, 2048
+
+
+def _clean_cookie(value: str | None, name: str) -> str:
+    """A cookie value as copied from the browser: surrounding whitespace and quotes dropped, then
+    checked. The value is never echoed back or logged, so the errors name only the cookie."""
+    v = (value or "").strip()
+    if len(v) >= 2 and v[0] == v[-1] and v[0] in "\"'":
+        v = v[1:-1].strip()
+    if not v:
+        raise HTTPException(status_code=400, detail=f"No {name} cookie was sent.")
+    if any(c.isspace() or not c.isprintable() for c in v):
+        raise HTTPException(status_code=400, detail=f"The {name} cookie has spaces or control characters in it; copy the value again.")
+    if not _COOKIE_MIN <= len(v) <= _COOKIE_MAX:
+        raise HTTPException(status_code=400, detail=f"The {name} cookie does not look like a LinkedIn cookie.")
+    return v
+
+
+def _li_cookie(name: str, value: str, http_only: bool) -> dict:
+    """One cookie in the Playwright jar format (what context.cookies() returns)."""
+    return {"name": name, "value": value, "domain": ".www.linkedin.com", "path": "/",
+            "expires": -1, "httpOnly": http_only, "secure": True, "sameSite": "None"}
+
+
+def _write_jar(path: str, cookies: list) -> None:
+    """Replace the jar atomically: a 0600 temp file in the same folder, then os.replace."""
+    os.makedirs(os.path.dirname(path) or ".", exist_ok=True)
+    tmp = f"{path}.{os.getpid()}.tmp"
+    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    try:
+        with os.fdopen(fd, "w") as f:
+            json.dump(cookies, f)
+        os.chmod(tmp, 0o600)
+        os.replace(tmp, path)
+    except BaseException:
+        try:
+            os.remove(tmp)
+        except OSError:
+            pass
+        raise
+
+
+@router.post("/session/cookie")
+def session_cookie(body: CookieIn, which: Which = "main"):
+    """Import the caller's LinkedIn login from their browser: the Navigator extension reads the li_at
+    (and JSESSIONID) cookie and posts it here. Main account only: the mock session never holds the
+    user's own account."""
+    from backend import refresh_linkedin_session as rls
+    from backend.models.db import SessionLocal
+    from backend.accounts.settings import get_setting
+
+    if which != "main":
+        raise HTTPException(status_code=400, detail="Import from browser is for the main account only; the mock account keeps its own sign-in.")
+    _require_session_writer()
+    li_at = _clean_cookie(body.li_at, "li_at")
+    jsessionid = _clean_cookie(body.jsessionid, "JSESSIONID") if (body.jsessionid or "").strip() else None
+
+    cookies = [_li_cookie("li_at", li_at, http_only=True)]
+    if jsessionid:
+        cookies.append(_li_cookie("JSESSIONID", jsessionid, http_only=False))
+    _write_jar(rls.jar("main"), cookies)
+
+    db = SessionLocal()
+    try:
+        email = (get_setting(db, "linkedin_email", "") or "").strip()
+    finally:
+        db.close()
+    rls.record_sign_in("main", email or "imported from browser")
+    rls._phase("ok", "Imported from your browser.", "main")
+    logger.info("LinkedIn main session imported from the browser (%d cookies)", len(cookies))
+    return session_status("main")

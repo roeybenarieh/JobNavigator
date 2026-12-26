@@ -54,6 +54,7 @@ ALLOWLIST: dict[tuple[str, str], str] = {
     ("GET", "/api/linkedin/session"): "the caller's own LinkedIn cookie jar (MT-16; owner = today's path)",
     ("POST", "/api/linkedin/session/refresh"): "acts on the caller's own session files (MT-16)",
     ("POST", "/api/linkedin/session/pin"): "acts on the caller's own session files (MT-16)",
+    ("POST", "/api/linkedin/session/cookie"): "writes the caller's own main session jar (MT-16); owner-only when shared; test_linkedin_cookie_import.py",
     # Telegram (MT-17): routing and per-account sends covered by test_mt_telegram.py.
     ("POST", "/api/telegram/webhook"): "public household-bot webhook; chat id -> account routing in test_mt_telegram.py",
     ("POST", "/api/telegram/webhook/{bot_account_id}"): "public webhook of a member's own bot (its own secret); test_mt_telegram.py",
