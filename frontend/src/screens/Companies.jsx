@@ -108,6 +108,7 @@ const TIER_BTNS = [{ v: 1, label: tierLabel(1) }, { v: 2, label: tierLabel(2) },
 // the résumé shelf and Stats logs already use.
 const TEST_PAGE = 100
 const fieldLabel = { fontSize: 11.5, fontWeight: 500, color: 'var(--text)' }
+const fitColor = (f) => (f == null ? 'var(--muted)' : f >= 80 ? 'var(--good)' : f >= 65 ? 'var(--text-2)' : 'var(--warn)')
 
 // ── URL list editor (drawer + add) ───────────────────────────────────────────
 function UrlEditor({ urls, onChange }) {
@@ -163,6 +164,7 @@ export default function Companies() {
   const [menuId, setMenuId] = useState(null)
   const [drawer, setDrawer] = useState(null)          // {company, draft}
   const [addOpen, setAddOpen] = useState(false)
+  const [jobSearch, setJobSearch] = useState(null)    // company whose postings are being searched
   const [confirm, setConfirm] = useState(null)   // styled confirm {title, body, label, danger, onConfirm}
   const [test, setTest] = useState(null)              // test-scrape result
   const [testingId, setTestingId] = useState(null)
@@ -229,7 +231,7 @@ export default function Companies() {
   // close menus on outside click / escape
   useEffect(() => {
     const onDoc = () => { setSortOpen(false); setMenuId(null) }
-    const onKey = (e) => { if (e.key === 'Escape') { setSortOpen(false); setMenuId(null); setAddOpen(false); setTest(null); setConfirm(null); if (drawerRef.current) closeDrawer() } }
+    const onKey = (e) => { if (e.key === 'Escape') { setSortOpen(false); setMenuId(null); setAddOpen(false); setJobSearch(null); setTest(null); setConfirm(null); if (drawerRef.current) closeDrawer() } }
     document.addEventListener('click', onDoc); document.addEventListener('keydown', onKey)
     return () => { document.removeEventListener('click', onDoc); document.removeEventListener('keydown', onKey) }
   }, [])
@@ -372,7 +374,6 @@ export default function Companies() {
     if (c.active) return { dot: 'var(--good)', fg: 'var(--text-2)', text: `healthy · scraped ${ago(c.last_scraped_at)}` }
     return { dot: 'var(--edge)', fg: 'var(--muted)', text: `inactive · last run ${ago(c.last_scraped_at)}` }
   }
-  const fitColor = (f) => (f == null ? 'var(--muted)' : f >= 80 ? 'var(--good)' : f >= 65 ? 'var(--text-2)' : 'var(--warn)')
   const testBusy = !!testingId   // a running test locks every other Test/Run pill
 
   const clearFilters = () => { setQuery(''); setTiers([]) }
@@ -567,6 +568,7 @@ export default function Companies() {
                     {urls.length > 0 && <MenuItem icon="↗" onClick={() => { setMenuId(null); urls.forEach((u) => window.open(u, '_blank', 'noopener,noreferrer')) }}>{urls.length > 1 ? `Open ${urls.length} career pages` : 'Open career page'}</MenuItem>}
                     <MenuItem icon="☰" href={`/feed?company=${encodeURIComponent(c.name)}`}
                       onClick={(e) => { if (e.metaKey || e.ctrlKey || e.shiftKey || e.button !== 0) return; e.preventDefault(); setMenuId(null); navigate(`/feed?company=${encodeURIComponent(c.name)}`) }}>View jobs in feed</MenuItem>
+                    <MenuItem icon="⌕" onClick={() => { setMenuId(null); setJobSearch(c) }}>Search jobs</MenuItem>
                     <MenuItem danger icon="✕" onClick={() => { setMenuId(null); deleteCompany(c) }}>Delete company</MenuItem>
                   </Menu>
                 )}
@@ -600,6 +602,7 @@ export default function Companies() {
       })()}
       {confirm && <ConfirmDialog {...confirm} onCancel={() => setConfirm(null)} />}
       {addOpen && <AddModal onClose={() => setAddOpen(false)} resumes={resumes} personaPopulated={personaPopulated} onCreated={fetchCompanies} pushToast={pushToast} />}
+      {jobSearch && <JobSearchModal company={jobSearch} onClose={() => setJobSearch(null)} pushToast={pushToast} />}
       {test && <TestModal test={test} onClose={() => setTest(null)} showShots={showShots} setShowShots={setShowShots} pushToast={pushToast} />}
       <ToastStack toasts={toasts} onClose={dismissToast} />
     </div>
@@ -896,6 +899,67 @@ function AddModal({ onClose, resumes, personaPopulated, onCreated, pushToast }) 
           <Button variant="secondary" size="sm" onClick={onClose} style={{ marginLeft: 'auto' }}>Cancel</Button>
           <Button size="sm" onClick={save} busy={saving}>{saving ? 'Saving…' : 'Save'}</Button>
         </FooterRow>
+    </ModalPanel>
+  )
+}
+
+// ── job search modal ─────────────────────────────────────────────────────────
+// Searches the postings this company already has in the Job Feed by title. The API expands the
+// company's aliases, so postings stored under an alias name are found too.
+function JobSearchModal({ company, onClose, pushToast }) {
+  const [query, setQuery] = useState('')
+  const [res, setRes] = useState({ loading: true, error: false, total: 0, jobs: [] })
+  const seq = useRef(0)
+  const q = query.trim()
+  useEffect(() => {
+    const id = ++seq.current
+    const t = setTimeout(async () => {
+      setRes((r) => ({ ...r, loading: true }))
+      try {
+        const { data } = await api.get('/jobs', { params: { company: company.name, title_search: q || undefined, brief: true, limit: 200 } })
+        if (id === seq.current) setRes({ loading: false, error: false, total: data.total, jobs: data.jobs })
+      } catch (e) {
+        console.error(e)
+        if (id === seq.current) setRes((r) => ({ ...r, loading: false, error: true }))
+      }
+    }, q ? 250 : 0)
+    return () => clearTimeout(t)
+  }, [company.name, q])
+
+  const { loading, error, total, jobs } = res
+  const summary = error ? '' : loading ? 'Searching…'
+    : `${total} ${total === 1 ? 'posting' : 'postings'}${q ? ` with "${q}" in the title` : ' in the Job Feed'}${jobs.length < total ? ` · showing the first ${jobs.length}` : ''}`
+  return (
+    <ModalPanel width={680} title={`${company.name} jobs`} onClose={onClose} zIndex={60} style={{ maxHeight: 640, overflow: 'hidden' }}>
+      <HeaderRow align="stretch" style={{ flexDirection: 'column', gap: 10 }}>
+        <Heading className="v2-dialogtitle">{company.name} jobs</Heading>
+        <SearchInput value={query} onChange={setQuery} width="100%" placeholder={`Search ${company.name} job titles…`} ariaLabel={`Search ${company.name} jobs`} />
+      </HeaderRow>
+      <div className="v2-scroll" style={{ flex: 1, overflow: 'auto', minHeight: 0 }}>
+        <TableHead style={{ position: 'sticky', top: 0, zIndex: 2 }}>
+          <span style={{ flex: 1, minWidth: 0 }}>Title</span>
+          <span style={{ flex: '0 0 150px' }}>Location</span>
+          <span style={{ flex: '0 0 78px' }}>Status</span>
+          <span style={{ flex: '0 0 44px', textAlign: 'right' }}>Fit</span>
+          <span style={{ flex: '0 0 40px', textAlign: 'right' }}>Link</span>
+        </TableHead>
+        {jobs.map((j) => (
+          <TableRow key={j.id} height={34} pad="0 22px">
+            <span title={j.title} style={{ flex: 1, minWidth: 0, fontSize: 12.5, color: 'var(--text)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', paddingRight: 10 }}>{j.title}</span>
+            <span title={j.location || ''} style={{ flex: '0 0 150px', fontSize: 11.5, color: 'var(--text-2)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', paddingRight: 10 }}>{j.location || '—'}</span>
+            <span style={{ flex: '0 0 78px' }}><Tag>{j.status}</Tag></span>
+            <span style={{ flex: '0 0 44px', textAlign: 'right', fontFamily: 'var(--mono)', fontSize: 11.5, color: fitColor(j.best_score || null) }}>{j.best_score || '–'}</span>
+            <span style={{ flex: '0 0 40px', textAlign: 'right' }}><Link href={j.link || j.url} target="_blank" rel="noopener noreferrer" onClick={(e) => openPostingFromClick(e, j.link || j.url, { tracking: j.link_tracking, toast: pushToast })} style={{ fontSize: 11, fontWeight: 400, lineHeight: 'inherit' }}>↗</Link></span>
+          </TableRow>
+        ))}
+        {loading && !jobs.length && <div style={{ display: 'flex', justifyContent: 'center', padding: 32 }}><Spinner /></div>}
+        {!loading && error && <div style={{ textAlign: 'center', padding: 32, color: 'var(--bad)', fontSize: 12.5 }}>Could not load the jobs for {company.name}</div>}
+        {!loading && !error && !jobs.length && <div style={{ textAlign: 'center', padding: 32, color: 'var(--muted)', fontSize: 12.5 }}>{q ? `No ${company.name} postings have "${q}" in the title.` : `No ${company.name} postings in the Job Feed yet.`}</div>}
+      </div>
+      <FooterRow variant="compact" bg="page" style={{ flex: '0 0 auto' }}>
+        <span style={{ fontSize: 11.5, color: 'var(--text-2)' }}>{summary}</span>
+        <Pill onClick={onClose} style={{ marginLeft: 'auto' }}>Close</Pill>
+      </FooterRow>
     </ModalPanel>
   )
 }
