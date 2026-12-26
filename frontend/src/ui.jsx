@@ -467,14 +467,24 @@ export function Input({ value, defaultValue, onChange, placeholder, type = 'text
   }
   return field
 }
-export function Textarea({ value, defaultValue, onChange, placeholder, rows = 3, mono, invalid, disabled, readOnly, ariaLabel, title, style, className, ...rest }) {
+// `autoGrow` sizes the box to its content (grows and shrinks as you type, never below rows/minHeight).
+export function Textarea({ value, defaultValue, onChange, placeholder, rows = 3, mono, invalid, disabled, readOnly, autoGrow, ariaLabel, title, style, className, ...rest }) {
   const bind = defaultValue === undefined ? { value: value ?? '' } : { defaultValue }
+  const ref = useRef(null)
+  const fit = () => {
+    const el = ref.current
+    if (!el || !autoGrow) return
+    el.style.height = 'auto'
+    el.style.height = `${el.scrollHeight + el.offsetHeight - el.clientHeight}px`
+  }
+  useEffect(fit, [value, autoGrow])
   return (
     <textarea
-      {...bind} placeholder={placeholder} rows={rows} disabled={disabled} readOnly={readOnly}
+      ref={ref} {...bind} placeholder={placeholder} rows={rows} disabled={disabled} readOnly={readOnly}
       aria-invalid={invalid ? 'true' : undefined}
       aria-label={ariaLabel} title={title} className={cx('v2-inset', className)}
       onChange={onChange ? (e) => onChange(e.target.value, e) : undefined}
+      onInput={autoGrow ? fit : undefined}
       style={{
         ...FIELD, padding: `${bpad('5.5px')} ${bpad('9px')}`, minHeight: rows * 19 + 13, lineHeight: '19px', resize: 'vertical',
         fontFamily: mono ? 'var(--font-mono)' : 'var(--font-body)', opacity: disabled ? 0.6 : 1, ...style,

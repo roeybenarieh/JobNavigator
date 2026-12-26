@@ -845,7 +845,7 @@ function Detail({ d, history, menuOpen, setMenuOpen, onStage, onNotes, onDelete,
                 At rows={3} the intrinsic height wins and the floor becomes dead code. */}
             <Textarea key={d.id} defaultValue={d.notes || ''} onChange={(t) => onNotes(t)}
               onBlur={(e) => onNotes(e.target.value, true)} placeholder="Notes…" ariaLabel="Notes"
-              rows={2} style={{ minHeight: 64 }} />
+              rows={2} autoGrow style={{ minHeight: 64 }} />
           </div>
         </div>
 
