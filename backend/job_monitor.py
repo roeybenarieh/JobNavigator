@@ -294,7 +294,7 @@ _run_failure: contextvars.ContextVar[Optional[str]] = contextvars.ContextVar(
 # /api/monitor/history returned them to the browser. Reduce the text to the
 # message before it is stored, and again before it is returned, because rows
 # written before this fix still hold the raw string.
-MAX_RUN_ERROR_CHARS = 1000
+MAX_RUN_ERROR_CHARS = 5000
 _SQL_BLOCK = "[SQL:"
 _DRIVER_PREFIX_RE = re.compile(r"^\((?:\w+\.)+(\w+)\)\s*")
 

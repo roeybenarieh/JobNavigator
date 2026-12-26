@@ -141,16 +141,16 @@ async def test_empty_reason_does_not_flag_the_run(bound_session):
 
 
 @pytest.mark.asyncio
-async def test_failure_reason_is_truncated_to_1000_chars(bound_session):
-    """A pathological provider blob is cut to 1000 characters before it is stored."""
+async def test_failure_reason_is_truncated_to_5000_chars(bound_session):
+    """A pathological provider blob is cut to 5000 characters before it is stored."""
     import backend.job_monitor as jm
 
     async with jm.tracked_run("cov_long_reason", "scheduler"):
-        jm.mark_run_failed("z" * 4000)
+        jm.mark_run_failed("z" * 8000)
 
     row = _run_row(bound_session, "cov_long_reason")
     assert row.status == "failed"
-    assert row.error == "z" * 1000
+    assert row.error == "z" * 5000
 
 
 @pytest.mark.asyncio
