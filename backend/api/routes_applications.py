@@ -615,7 +615,7 @@ def bulk_delete_applications(body: dict, db: Session = Depends(get_db)):
 # must never be returned as an employer.
 _ATS_BRAND_KEYS = {
     "greenhouse", "lever", "ashby", "ashbyhq", "workday", "myworkdayjobs",
-    "smartrecruiters", "rippling", "phenom", "talentbrew", "icims", "taleo",
+    "smartrecruiters", "rippling", "phenom", "talentbrew", "icims", "taleo", "comeet", "comeetco",
     "eightfold", "jobvite", "workable", "breezy", "breezyhr", "bamboohr",
     "teamtailor", "recruitee", "linkedin", "indeed", "ziprecruiter",
     "glassdoor", "monster", "dice", "wellfound", "angellist", "builtin",
@@ -653,7 +653,9 @@ def _is_ats_brand(name) -> bool:
 def _company_from_url(url: str):
     """Derive the employer from a known ATS board URL (path slug or tenant subdomain); returns None for anything unrecognised so the caller falls back to page metadata, reusing the scraper's is_* host predicates to stay in sync with the ATS matrix."""
     from urllib.parse import parse_qs, urlparse
+    from backend.scraper._shared.urls import host_matches
     from backend.scraper.ats.ashby import is_ashby
+    from backend.scraper.ats.comeet import is_comeet
     from backend.scraper.ats.greenhouse import is_greenhouse
     from backend.scraper.ats.lever import is_lever
     from backend.scraper.ats.rippling import is_rippling, _parse_rippling_url
@@ -692,6 +694,10 @@ def _company_from_url(url: str):
             slug = sub if sub not in ("www", "jobs", "careers") else None
         elif is_rippling(url):         # ats.rippling.com/<slug>/jobs
             slug, _ = _parse_rippling_url(url)
+        elif is_comeet(url):           # comeet.com/jobs/<slug>/<uid>/...
+            slug = parts[1]
+        elif host_matches(url, "comeet.co"):   # comeet.co/jobs/<uid>/<position>/apply?company-name=<slug>
+            slug = (parse_qs(parsed.query).get("company-name") or [None])[0]
     except Exception:  # a malformed board URL must never break the reader
         return None
 

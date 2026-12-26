@@ -228,6 +228,7 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
           body: JSON.stringify({
             question: msg.question,
             company: msg.company,
+            url: msg.url,
             position: msg.position,
             max_chars: msg.max_chars,
           }),
@@ -311,7 +312,7 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
 
 // --- Application Autofill: streaming draft relay (SSE over a long-lived port) ---
 // The content script can't stream cross-origin easily, so it opens a port named
-// 'autofill_stream', posts {question, company, position, max_chars}, and we relay
+// 'autofill_stream', posts {question, company, position, url, max_chars}, and we relay
 // the backend SSE endpoint back as {delta} / {done} / {error} port messages.
 chrome.runtime.onConnect.addListener((port) => {
   if (port.name !== 'autofill_stream') return;
@@ -336,6 +337,7 @@ chrome.runtime.onConnect.addListener((port) => {
           body: JSON.stringify({
             question: req.question,
             company: req.company,
+            url: req.url,
             position: req.position,
             max_chars: req.max_chars,
             refinements: req.refinements || [],

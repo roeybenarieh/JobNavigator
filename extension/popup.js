@@ -68,9 +68,10 @@ function detectCompany(url) {
     if (!detected && hostname === 'jobs.apple.com') detected = 'Apple';
     if (!detected && hostMatches(url, 'metacareers.com')) detected = 'Meta';
     if (!detected && hostMatches(url, 'google.com') && parsed.pathname.includes('/careers')) detected = 'Google';
+    if (!detected && hostMatches(url, 'comeet.com') && pathParts[0] === 'jobs' && pathParts[1]) detected = titleCase(pathParts[1]);
     if (!detected) {
       const parts = hostname.split('.');
-      const skip = ['www', 'jobs', 'careers', 'apply', 'boards', 'hire', 'recruiting', 'talent'];
+      const skip = ['www', 'jobs', 'careers', 'apply', 'boards', 'hire', 'recruiting', 'talent', 'comeet'];
       const tlds = ['com', 'org', 'net', 'co', 'io', 'ai', 'dev', 'xyz', 'us', 'uk', 'de', 'fr', 'ca', 'au', 'jobs'];
       const meaningful = parts.filter(p => !skip.includes(p) && !tlds.includes(p) && p.length > 1);
       if (meaningful.length) {

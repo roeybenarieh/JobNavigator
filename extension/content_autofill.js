@@ -426,7 +426,7 @@
       fieldMax,                    // R2-H-12: the field's own hard ceiling, if it has one
       acc: '', prevAcc: '', port: null, streaming: false, inserting: false,
       instructions: [],   // ordered refinement history; UI shows only the last as a pill
-      ctx: { question: questionFor(el), company: pageCompany(), position: pagePosition() },
+      ctx: { question: questionFor(el), company: pageCompany(), position: pagePosition(), url: location.href },
     };
     sessions.set(key, s);
     // Reserve room below the field so the overlay's bar doesn't cover the next
@@ -637,7 +637,7 @@
       if (settled || sessions.get(s.key) !== s) return; settled = true; s.streaming = false;
       if (s.acc) renderDone(s); else onStreamError(s, 'connection lost');
     });
-    port.postMessage({ type: 'start', question: s.ctx.question, company: s.ctx.company,
+    port.postMessage({ type: 'start', question: s.ctx.question, company: s.ctx.company, url: s.ctx.url,
       position: s.ctx.position, max_chars: s.len, refinements: s.instructions.slice() });
   }
   function stopStream(s) {

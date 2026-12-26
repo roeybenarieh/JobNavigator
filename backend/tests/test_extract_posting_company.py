@@ -29,6 +29,11 @@ from backend.api.routes_applications import (
     ("https://nvidia.wd5.myworkdayjobs.com/en-US/NVIDIAExternalCareerSite/job/R-9", "Nvidia"),
     # Rippling (predicate already existed; free to cover)
     ("https://ats.rippling.com/anthropic/jobs/abc", "Anthropic"),
+    # Comeet: the board slug under /jobs/ is the employer
+    ("https://www.comeet.com/jobs/arpeely/57.001/senior-back-end-developer/E7.37E", "Arpeely"),
+    ("https://www.comeet.com/jobs/gambit_security/BA.00E/senior-engineer/A1.001", "Gambit Security"),
+    # Comeet's embedded application form (where the Personal note field is) runs on comeet.co
+    ("https://www.comeet.co/jobs/57.001/E7.37E/apply?company-name=arpeely&company-uid=57.001&position-uid=E7.37E&position-slug=senior-back-end-developer&embedded=true", "Arpeely"),
 ])
 def test_company_from_ats_url(url, expected):
     assert _company_from_url(url) == expected
@@ -64,7 +69,7 @@ def test_company_from_url_handles_slugless_board():
     "Greenhouse", "greenhouse.io", "Greenhouse Software", "Lever", "Ashby",
     "AshbyHQ", "SmartRecruiters", "Workday", "Linkedin", "LinkedIn Jobs",
     "Indeed.com", "ZipRecruiter", "Glassdoor", "Jobright", "levels.fyi",
-    "Jobs", "Careers", "Job Board",
+    "Jobs", "Careers", "Job Board", "Comeet", "comeet.com", "comeet.co",
 ])
 def test_is_ats_brand_true(name):
     assert _is_ats_brand(name) is True
@@ -145,6 +150,24 @@ async def test_extract_posting_uses_board_slug_not_ats_brand(_offline_fetch):
     out = await extract_posting(ExtractRequest(
         url="https://job-boards.greenhouse.io/duolingo/jobs/8730683002"))
     assert out["company"] == "Duolingo"
+
+
+# Comeet serves the posting from its own domain with no JSON-LD and no og:site_name,
+# so the employer is the board slug in the URL, not the comeet.com hostname.
+_COMEET_HTML = """
+<html><head><title>Spark Hire Recruit Jobs | Spark Hire Recruit - Collaborative Recruiting</title>
+<meta property="og:title" content="Job opportunity: Senior Back-End Developer at Arpeely">
+</head><body></body></html>
+"""
+
+
+@pytest.mark.asyncio
+async def test_extract_posting_reads_comeet_employer_from_board_slug(_offline_fetch):
+    from backend.api.routes_applications import ExtractRequest, extract_posting
+    _offline_fetch(_COMEET_HTML)
+    out = await extract_posting(ExtractRequest(
+        url="https://www.comeet.com/jobs/arpeely/57.001/senior-back-end-developer/E7.37E"))
+    assert out["company"] == "Arpeely"
 
 
 @pytest.mark.asyncio

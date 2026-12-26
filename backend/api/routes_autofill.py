@@ -3,10 +3,12 @@ from backend.analyzer.prompt_fence import fence, fence_notice
 import json as _json
 import logging
 import re as _re
+from urllib.parse import parse_qs, urlparse
 from fastapi import APIRouter, HTTPException
 from fastapi.responses import StreamingResponse
 from backend.accounts.owned import get_persona
 from backend.models.db import SessionLocal, Persona
+from backend.scraper._shared.urls import host_matches
 from backend.accounts.settings import get_setting
 from backend.analyzer.llm_client import call_autofill_llm, call_autofill_llm_stream
 from backend.analyzer.model_json import first_json_object
@@ -290,6 +292,32 @@ def autofill_config():
         db.close()
 
 
+def _prompt_company(company, page_url) -> str:
+    """The employer the prompt names. The page's own name wins; on a job board the hostname (or a brand such as "Greenhouse") is the board, so the employer comes from the board URL."""
+    from backend.api.routes_applications import _company_from_url, _is_ats_brand
+    company = (company or "").strip()
+    page_url = page_url if isinstance(page_url, str) else ""
+    try:
+        host = (urlparse(page_url).hostname or "").removeprefix("www.")
+    except ValueError:
+        host = ""
+    if company and company.lower() != host and not _is_ats_brand(company):
+        return company
+    return _company_from_url(page_url) or ("" if _is_ats_brand(company) else company)
+
+
+def _prompt_position(position, page_url) -> str:
+    """The role the prompt names. Comeet's embedded application form has an og:title of "null", so when the page gives no real role the role comes from the form's position-slug."""
+    from backend.api.routes_applications import _title_slug
+    position = (position or "").strip()
+    if position.lower() not in ("", "null", "undefined"):
+        return position
+    page_url = page_url if isinstance(page_url, str) else ""
+    if not host_matches(page_url, "comeet.co"):
+        return ""
+    return _title_slug((parse_qs(urlparse(page_url).query).get("position-slug") or [""])[0])
+
+
 def _build_autofill_prompt(body: dict, *, want_provider: bool = False) -> dict:
     """Shared prompt construction for both /answer and /answer/stream.
 
@@ -302,8 +330,8 @@ def _build_autofill_prompt(body: dict, *, want_provider: bool = False) -> dict:
     question = (body.get("question") or "").strip()
     if not question:
         raise HTTPException(400, "question is required")
-    company = (body.get("company") or "").strip() or "(unknown company)"
-    position = (body.get("position") or "").strip() or "(unknown role)"
+    company = _prompt_company(body.get("company"), body.get("url")) or "(unknown company)"
+    position = _prompt_position(body.get("position"), body.get("url")) or "(unknown role)"
 
     provider = model = None
     db = SessionLocal()
