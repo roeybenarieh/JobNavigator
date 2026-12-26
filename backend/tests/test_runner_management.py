@@ -92,6 +92,7 @@ class FakeDocker:
     def __init__(self):
         self.containers = {}
         self.images = set()
+        self.networks = {}
         self.calls = []
         self.pull_gate = None
         self.pull_entered = asyncio.Event()
@@ -102,6 +103,9 @@ class FakeDocker:
 
     async def image(self, name):
         return {"Id": name} if name in self.images else None
+
+    async def network(self, name):
+        return self.networks.get(name)
 
     async def pull(self, image, progress):
         self.calls.append(("pull", image))
@@ -126,6 +130,9 @@ class FakeDocker:
         if method == "DELETE":
             del self.containers[name]
         elif path.endswith("/start"):
+            for network, attached in self.containers[name].get("NetworkSettings", {}).get("Networks", {}).items():
+                if attached["NetworkID"] != self.networks[network]["Id"]:
+                    raise DockerError("Docker operation failed (HTTP 404)")
             self.containers[name]["State"]["Status"] = "running"
         elif path.endswith("/stop"):
             self.containers[name]["State"]["Status"] = "exited"
@@ -175,6 +182,25 @@ async def test_single_flight_start_stop_preserves_images_and_volumes(control):
     deletes = [x for x in c.docker.calls if x[0] == "DELETE"]
     assert deletes[0][2]["params"] == {"v": "false"}
     assert c.states["codex_cli"].phase == "absent"
+    await c.close()
+
+
+@pytest.mark.asyncio
+async def test_stopped_runner_on_a_recreated_network_is_replaced_not_started(control):
+    c = control
+    name, labels = c.catalog.name("codex_cli"), {"com.docker.compose.project": "isolated",
+                                                 "com.docker.compose.service": "codex-runner"}
+    c.docker.networks[c.catalog.network] = {"Id": "new"}
+    c.docker.images.add(c.catalog.image("codex_cli"))
+    c.docker.containers[name] = {"Id": name, "Config": {"Labels": labels}, "State": {"Status": "exited"},
+                                 "NetworkSettings": {"Networks": {c.catalog.network: {"NetworkID": "old"}}}}
+    c.desired(["codex_cli"])
+    await settled(c)
+    assert c.states["codex_cli"].phase == "ready"
+    deletes = [x for x in c.docker.calls if x[0] == "DELETE"]
+    assert [x[2]["params"] for x in deletes] == [{"v": "false"}]
+    assert len([x for x in c.docker.calls if x[:2] == ("POST", "/containers/create")]) == 1
+    assert "NetworkSettings" not in c.docker.containers[name]
     await c.close()
 
 

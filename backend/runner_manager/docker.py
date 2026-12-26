@@ -45,6 +45,9 @@ class Docker:
     async def container(self, name):
         return await self.request("GET", f"/containers/{quote(name, safe='')}/json", missing=True)
 
+    async def network(self, name):
+        return await self.request("GET", f"/networks/{quote(name, safe='')}", missing=True)
+
     async def pull(self, image, progress):
         layers = {}
         async with self.client.stream("POST", "/images/create", params={"fromImage": image},

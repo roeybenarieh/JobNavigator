@@ -166,6 +166,13 @@ class Controller:
                 labels.get("com.docker.compose.oneoff", "False").lower() == "true"):
             raise DockerError("A foreign container uses this runner name; no changes were made to it")
 
+    async def _on_stale_network(self, container):
+        attached = (container.get("NetworkSettings", {}).get("Networks") or {}).get(self.catalog.network)
+        if not attached or not attached.get("NetworkID"):
+            return False
+        current = await self.docker.network(self.catalog.network)
+        return current is not None and current["Id"] != attached["NetworkID"]
+
     async def status(self, provider):
         try:
             response = await self.client.get(f"http://{SERVICES[provider]}:8000/v1/status",
@@ -224,6 +231,14 @@ class Controller:
                     else:
                         await self._remove(provider, state, container)
                     return
+                if container is not None and container["State"]["Status"] != "running" \
+                        and await self._on_stale_network(container):
+                    # `docker compose down` + `up` recreates the network; a stopped container keeps
+                    # the old network's id and Docker then refuses to start it (HTTP 404).
+                    # Replace it; its volumes are kept.
+                    state.phase, state.message = "creating", "Recreating runner container on the current network"
+                    await self.docker.request("DELETE", f"/containers/{container['Id']}", params={"v": "false"})
+                    container = None
                 if container is None:
                     image = await self.docker.image(self.catalog.image(provider))
                     if image is None:
