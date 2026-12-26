@@ -15,6 +15,7 @@ export const SEARCH_MODES = [
   { key: 'himalayas', label: 'Himalayas', badge: 'HIMALAYAS', cls: 'sm-himalayas', extension: false, needsQuery: false, needsTerm: true, sources: [] },
   { key: 'eluta', label: 'Eluta', badge: 'ELUTA', cls: 'sm-eluta', extension: false, needsQuery: false, needsTerm: true, sources: [] },
   { key: 'startupjobs', label: 'StartupJobs', badge: 'STARTUPJOBS', cls: 'sm-startupjobs', extension: false, needsQuery: false, needsTerm: false, sources: [] },
+  { key: 'goozali', label: 'Goozali', badge: 'GOOZALI', cls: 'sm-goozali', extension: false, needsQuery: false, needsTerm: false, sources: [] },
   { key: 'linkedin_extension', label: 'LinkedIn Extension', badge: 'EXTENSION', cls: 'sm-extension', extension: true, needsQuery: false, needsTerm: false, sources: [] },
   { key: 'extension', label: 'Extension', badge: 'EXTENSION', cls: 'sm-extension', extension: true, needsQuery: false, needsTerm: false, sources: [] },
 ]

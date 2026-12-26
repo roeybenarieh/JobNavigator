@@ -159,10 +159,14 @@ def run_is_warning(result: dict, breakdown) -> bool:
     The per-board test matters because the total hides it: LinkedIn 40 plus
     Indeed 0 sums to 40, and the run used to be recorded as healthy.
     """
+    incremental_quiet = isinstance(breakdown, dict) and any(
+        isinstance(row, dict) and row.get("incremental") and (row.get("returned") or 0) > 0
+        for row in breakdown.values()
+    )
     return bool(
         source_errors(breakdown)
         or empty_sources(breakdown)
-        or (result.get("jobs_found", 0) == 0 and not result.get("error"))
+        or (result.get("jobs_found", 0) == 0 and not result.get("error") and not incremental_quiet)
     )
 
 
@@ -210,6 +214,20 @@ def summarize_search_run(label: str, result: dict) -> str:
     empty = empty_sources(breakdown)
     if empty:
         summary += f" · no rows from {', '.join(empty)}"
+    goozali = breakdown.get("goozali") if isinstance(breakdown, dict) else None
+    if isinstance(goozali, dict):
+        notes = []
+        for field, label in (("missing_geo", "unmapped omitted"),
+                             ("undated", "without a first-seen date skipped"),
+                             ("estimated", "with an estimated posting date"),
+                             ("pending", "pending")):
+            count = goozali.get(field) or 0
+            if count:
+                notes.append(f"{count} {label}")
+        if goozali.get("capped"):
+            notes.append("map capped; scan incomplete")
+        if notes:
+            summary += " · Goozali: " + ", ".join(notes)
     return summary
 
 

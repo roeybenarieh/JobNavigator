@@ -63,6 +63,8 @@ class Board:
     local_city: bool = False
     # One more rule for this board's rows: (row, search) -> why it is dropped, or None.
     check: Optional[Callable[[dict, Search], Optional[str]]] = None
+    # Sources with their own incremental date window must not apply the generic 24-hour default.
+    ignore_hours_old: bool = False
 
 
 def clamp_results(value) -> int:
@@ -233,7 +235,7 @@ def _rejection(r: dict, search: Search, boards: dict, include_kw, exclude_kw, gl
     if (board and board.local_city and city and r.get("arrangement") != REMOTE
             and city.lower() not in (r.get("location") or "").lower()):
         return f"Not in {city}"
-    return too_old(r, search.hours_old)
+    return None if board and board.ignore_hours_old else too_old(r, search.hours_old)
 
 
 def _all_failed(breakdown: dict, boards: dict) -> Optional[str]:

@@ -731,6 +731,12 @@ export default function Settings() {
           flash(data.inherited ? 'Key works — the owner’s Apify key, shared with you' : `Key works — Apify account ${data.username}`)
         }),
       ]],
+      ['goozali', '', 'Goozali', '', [
+        BT('Connection', 'Checks the Goozali website’s map without saving jobs or requiring a key. The map omits unmapped jobs.', 'Check Goozali', async () => {
+          const { data } = await api.post('/settings/goozali/check')
+          flash(`Goozali connected — ${data.mapped_jobs} mapped, ${data.unmapped_jobs} unmapped jobs omitted${data.incomplete ? ' · map incomplete' : ''}`, !!data.incomplete)
+        }),
+      ]],
       ['jobright', '', 'Jobright.ai', '', [
         B('Email', 'Your Jobright account.', 'jobright_email', { w: '260px' }),
         B('Password', 'Stored locally.', 'jobright_password', { secret: true, w: '260px' }),

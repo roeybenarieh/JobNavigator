@@ -160,6 +160,25 @@ describe('CaribbeanJobs · v2 Searches', () => {
   })
 })
 
+describe('Goozali · v2 Searches', () => {
+  beforeEach(() => { vi.clearAllMocks(); sessionStorage.clear() })
+
+  it('explains incremental coverage and saves the city filter', async () => {
+    mockApi([{ ...SEARCH, id: 'gz1', name: 'Goozali roles', search_mode: 'goozali',
+      search_term: 'python', location: 'Tel Aviv', sources: [] }])
+    renderScreen()
+    fireEvent.click(await screen.findByText('Goozali roles'))
+    await screen.findByText('Save changes')
+    expect(screen.getByText(/last completed search/i)).toBeTruthy()
+    expect(screen.getByText(/unmapped/i)).toBeTruthy()
+    expect(screen.getByText(MODE_TERMS.goozali)).toBeTruthy()
+    fireEvent.change(screen.getByLabelText('City'), { target: { value: 'Haifa' } })
+    fireEvent.click(screen.getByText('Save changes'))
+    await waitFor(() => expect(api.patch).toHaveBeenCalled())
+    expect(api.patch.mock.calls[0][1].location).toBe('Haifa')
+  })
+})
+
 describe('Himalayas and Eluta · v2 Searches', () => {
   beforeEach(() => { vi.clearAllMocks(); sessionStorage.clear() })
 

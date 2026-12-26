@@ -106,6 +106,7 @@ const noteFor = (mode) => {
   if (mode === 'trulyremote') return ['Reads TrulyRemoteWork.com’s full corpus of worldwide-remote roles. Every listing is remote with no location restriction, so you narrow it with the title and company filters below. Each new job’s description is read from its own page; Test reads at most 20 of those pages.', 'sm-trulyremote']
   if (mode === 'creative') return ['Reads the job APIs and feeds of Behance, Hollylist, Wana Create, Dribbble, ArtStation and Work With Indies directly: no login and no Apify key. Remote applies on every board: where a board cannot filter it, the jobs that the posting calls on-site or hybrid are dropped. Location (a city name) applies on Hollylist, Wana Create, Dribbble, ArtStation and Work With Indies (remote jobs stay); Behance ignores it. On Remote searches, Country drops the Behance jobs that are not open to that country. Hollylist members-only offers are skipped, and a salary is stored as a number only in US dollars per year. Test reads at most 20 job pages.', 'sm-creative']
   if (mode === 'startupjobs') return ['Reads the public server of startupjobs.co.il: no login and no key. It lists open jobs at Israeli startups. With no search term every open job is read; City keeps the jobs in that city. A salary is not stored.', 'sm-startupjobs']
+  if (mode === 'goozali') return ['Jobs data: Goozali. Reads the website’s map without an API key. It searches jobs first seen since the last completed search, or up to three calendar months on the first run or after a longer gap. The map omits unmapped jobs. Where the employer gave no posting date, Goozali’s date is an estimate, so such a job is placed by when Goozali first saw it. Backfill continues on later runs, with at most 50 new job pages per run.', 'sm-goozali']
   if (mode === 'himalayas') return ['Reads the public API of himalayas.app: no login and no key. Every job is remote, so there is no Remote or Location. Country keeps the jobs open to that country, worldwide jobs included. A salary is stored as a number only in US dollars per year.', 'sm-himalayas']
   if (mode === 'eluta') return ['Reads Canadian jobs from employer career sites through the RSS search of eluta.ca: no login and no key. Location is a city with a 50 km radius; empty means all of Canada. Eluta has no remote filter. It allows 10 RSS checks a day from one address, so give each search a run interval of 1440 minutes. One run reads one feed page and at most 6 job pages; the other new jobs wait for the next run.', 'sm-eluta']
   if (mode === 'extension') return ['Jobs come from the “Save to Job Feed” button on any website. The filters and auto-score depth below apply to each job as it is saved.', 'sm-levels']
@@ -165,6 +166,7 @@ const summaryOf = (s, boards = []) => {
     return bits.join(' · ') + last
   }
   if (m === 'startupjobs') return `${s.search_term ? `“${s.search_term}” · ` : ''}${s.location ? s.location + ' · ' : ''}Israel${last}`
+  if (m === 'goozali') return `${s.search_term ? `“${s.search_term}” · ` : ''}${s.location ? s.location + ' · ' : ''}Israel · since last completed scan${last}`
   if (m === 'himalayas') return `“${s.search_term || ''}” · Remote${s.country ? ` · ${s.country}` : ''}${last}`
   if (m === 'eluta') return `“${s.search_term || ''}” · ${s.location || 'Canada'}${last}`
   return `${short(s.direct_url) || 'no URL'}${last}`
@@ -237,7 +239,7 @@ const toPayload = (d) => {
     p.country = d.search_mode === 'keyword' ? (d.country ?? DEFAULT_COUNTRY) : (d.country || DEFAULT_COUNTRY)
   }
   // Creative boards and Eluta take a city name; Himalayas and Behance read Country.
-  if (d.search_mode === 'startupjobs') {
+  if (d.search_mode === 'startupjobs' || d.search_mode === 'goozali') {
     p.location = d.location || ''
   }
   if (d.search_mode === 'creative' || d.search_mode === 'himalayas' || d.search_mode === 'eluta') {
@@ -384,6 +386,13 @@ function ConfigForm({ d, set }) {
       <Cell key="ho" label="Hours old · 0–720" mono type="number" min={BOUNDS.hours_old[0]} max={BOUNDS.hours_old[1]} value={d.hours_old} onChange={(v) => set({ hours_old: v })}
         sub="0 = no age limit. Behance freelance briefs carry no date." />,
       <Cell key="rw" label="Results wanted · 1–500 per board" mono type="number" min={BOUNDS.results_wanted[0]} max={BOUNDS.results_wanted[1]} value={d.results_wanted} onChange={(v) => set({ results_wanted: v })} />,
+    )
+  } else if (m === 'goozali') {
+    fields.push(
+      <Cell key="term" label="Search term · optional" mono value={d.search_term} onChange={(v) => set({ search_term: v })} placeholder="e.g. python engineer" sub="All words must appear in the title, role or skills." />,
+      <Cell key="loc" label="City" value={d.location} onChange={(v) => set({ location: v })} placeholder="e.g. Tel Aviv; Ramat Gan" sub="Separate several cities with ; (semicolons). Remote jobs and jobs listed only as Israel remain included." />,
+      <Cell key="rem" label="Remote" value={d.is_remote} options={[[ '', 'Any' ], [ 'true', 'Remote only' ], [ 'false', 'On-site only' ]]} onChange={(v) => set({ is_remote: v })} />,
+      <Cell key="rw" label="New jobs per run · 1–500" mono type="number" min={BOUNDS.results_wanted[0]} max={BOUNDS.results_wanted[1]} value={d.results_wanted} onChange={(v) => set({ results_wanted: v })} sub="At most 50 job pages are read per run; remaining jobs wait for later runs." />,
     )
   } else if (m === 'startupjobs') {
     fields.push(

@@ -20,6 +20,12 @@ describe('searchModes', () => {
     expect(needsQuery('levels_fyi')).toBe(false)
   })
 
+  it('offers Goozali as a testable search without requiring a query', () => {
+    expect(MODE_OPTIONS).toContainEqual(['goozali', 'Goozali'])
+    expect(isTestable('goozali')).toBe(true)
+    expect(needsQuery('goozali')).toBe(false)
+  })
+
   it('treats an empty mode as keyword and shows an unknown one by its key', () => {
     expect(modeBadge('')).toEqual(['JOBSPY', 'sm-keyword'])
     expect(modeBadge('made_up')).toEqual(['MADE_UP', 'sm-extension'])

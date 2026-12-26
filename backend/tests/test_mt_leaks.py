@@ -505,6 +505,13 @@ def _offline(monkeypatch):
     import jobspy
     monkeypatch.setattr(jobspy, "scrape_jobs", _no_network)
 
+    from backend.scraper.sources import goozali
+
+    async def _goozali_connection():
+        return {"ok": True, "mapped_jobs": 0, "unmapped_jobs": 0, "incomplete": False}
+
+    monkeypatch.setattr(goozali, "check_connection", _goozali_connection)
+
 
 # ── The cases ────────────────────────────────────────────────────────────────
 

@@ -378,6 +378,19 @@ async def check_apify_key(db: Session = Depends(get_db)):
         raise HTTPException(status_code=502, detail=f"Apify is unreachable ({type(e).__name__})") from e
 
 
+@router.post("/goozali/check")
+async def check_goozali_connection():
+    """Check Goozali's website map without saving jobs or using an API key."""
+    from backend.scraper.sources.goozali import GoozaliError, check_connection
+    try:
+        return await check_connection()
+    except GoozaliError as exc:
+        raise HTTPException(status_code=502, detail=f"Goozali: {exc}") from exc
+    except Exception:
+        logger.exception("Goozali connection check failed")
+        raise HTTPException(status_code=502, detail="Goozali is unreachable; see server logs") from None
+
+
 @router.get("/defaults")
 def get_defaults():
     """Seeded defaults, so an editor can offer "Reset to default" without hardcoding a second copy of every prompt in the frontend."""

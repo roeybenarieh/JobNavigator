@@ -86,6 +86,7 @@ SEARCH_MODES: dict[str, SearchMode] = {m.key: m for m in (
     SearchMode("eluta", "Eluta", "eluta", background_test=True, needs_term=True),
     # Not shared yet; its key would be term + location.
     SearchMode("startupjobs", "StartupJobs", "startupjobs", background_test=True),
+    SearchMode("goozali", "Goozali", "goozali", background_test=True),
     SearchMode("linkedin_extension", "LinkedIn Extension", extension=True),
     SearchMode("extension", "Extension", extension=True),
 )}

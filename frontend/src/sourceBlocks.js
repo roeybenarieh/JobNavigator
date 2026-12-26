@@ -19,6 +19,7 @@ export const MODE_BLOCKS = {
 
 // Terms notices for modes that scrape a site which discourages automated access.
 export const MODE_TERMS = {
+  goozali: 'Terms: Goozali forbids automated collection without permission. Obtain the site owner’s authorization before using this search; see LEGAL_DISCLAIMER.md.',
   caribbeanjobs: 'Terms: caribbeanjobs.com challenges automated visitors, so scraping it may break its terms of use. Use at your own risk; see LEGAL_DISCLAIMER.md.',
   creative: 'Terms: Behance, Hollylist and Wana Create publish these APIs for their own sites, not for other clients, and Behance challenges automated visitors. ArtStation and Work With Indies forbid scraping in their terms. Reading them may break their terms of use. Use at your own risk; see LEGAL_DISCLAIMER.md.',
   himalayas: 'Terms: Himalayas allows its public API on condition that applicants go through its job link and the job is credited to Himalayas. The job keeps that link and shows Himalayas as its source. See LEGAL_DISCLAIMER.md.',

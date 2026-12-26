@@ -30,7 +30,7 @@ BOARD_HOSTS = (
     "swooped.co", "jobsyn.org", "dice.com", "monster.com", "simplyhired.com", "builtin.com",
     "wellfound.com", "remocate.app", "teletype.in", "behance.net", "hollylist.com", "wanacreate.art",
     "dribbble.com", "artstation.com", "workwithindies.com", "himalayas.app", "eluta.ca", "startupjobs.co.il",
-    "welcometothejungle.com",
+    "welcometothejungle.com", "goozali.com",
     "lnkd.in",   # LinkedIn's short link lands on LinkedIn
 )
 
