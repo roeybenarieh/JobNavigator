@@ -4,8 +4,8 @@ from typing import Annotated, Optional
 from fastapi import APIRouter, Depends, HTTPException, Query, BackgroundTasks, Request
 from fastapi.responses import HTMLResponse
 from sqlalchemy.orm import Session
-from sqlalchemy import desc, asc, func
-from backend.models.db import get_db, Job, find_company_by_name
+from sqlalchemy import desc, asc, func, or_
+from backend.models.db import get_db, Job, Application, find_company_by_name
 from backend.api._input import str_field, uuid_filter
 from backend.scraper._shared.dedup import make_external_id, make_content_hash, mark_ignored
 from backend.analyzer.salary_extractor import apply_salary_to_job
@@ -189,6 +189,7 @@ def linkedin_import_progress():
 def list_jobs(
     status: Optional[str] = None,
     company: Optional[str] = None,
+    exclude_application_status: Optional[str] = None,
     min_score: Optional[int] = None,
     max_score: Optional[int] = None,
     search_id: Optional[str] = None,
@@ -227,6 +228,9 @@ def list_jobs(
         company = _expand_company_filter(db, company)
         vals = [c.strip() for c in company.split(",") if c.strip()]
         q = q.filter(func.lower(Job.company).in_([v.lower() for v in vals]))
+    clause = _hidden_company_clause(_application_companies(db, exclude_application_status))
+    if clause is not None:
+        q = q.filter(clause)
     if min_score is not None:
         q = q.filter(Job.best_cv_score >= float(min_score))
     if max_score is not None:
@@ -355,6 +359,32 @@ def _expand_company_filter(db, company):
     return ",".join(sorted(expanded))
 
 
+def _application_companies(db, excluded_statuses):
+    """Lowercased names of the companies that have an application in one of the picked statuses, or
+    None when none is picked. Aliases are included, as the Company filter expands them."""
+    from backend.models.db import build_company_lookup
+    statuses = [s.strip() for s in (excluded_statuses or "").split(",") if s.strip()]
+    if not statuses:
+        return None
+    lookup = build_company_lookup(db)
+    rows = (db.query(Job.company).join(Application, Application.job_id == Job.id)
+            .filter(Application.status.in_(statuses), Job.company.isnot(None), Job.company != "")
+            .distinct().all())
+    names = set()
+    for (raw,) in rows:
+        co = lookup.get(raw.lower())
+        for name in ([co.name, *(co.aliases or [])] if co else [raw]):
+            names.add(name.lower())
+    return sorted(names)
+
+
+def _hidden_company_clause(companies):
+    """The jobs to keep when the picked companies are hidden: a job with no company is never hidden."""
+    if not companies:
+        return None
+    return or_(Job.company.is_(None), ~func.lower(Job.company).in_(companies))
+
+
 def _location_clause(raw):
     """OR of the picked places, each an AND of the parts the key names.
 
@@ -394,6 +424,7 @@ def _location_clause(raw):
 
 
 ARRANGEMENTS = ("remote", "hybrid", "onsite", "unknown")
+APPLICATION_STATUSES = ("applied", "interview", "offer", "rejected")
 
 
 def _arrangement_clause(raw):
@@ -437,7 +468,8 @@ def _link_kind_clause(link_kind):
 def _apply_common_filters(q, status=None, company=None, source=None, h1b_verdict=None,
                           min_score=None, saved=None, title_search=None, remote=None,
                           min_salary=None, max_salary=None, search_id=None,
-                          location=None, arrangement=None, link_kind=None, open_state=None):
+                          location=None, arrangement=None, link_kind=None, open_state=None,
+                          application_companies=None):
     """Apply shared filter logic for job list and filter-list endpoints."""
     clause = _link_kind_clause(link_kind)
     if clause is not None:
@@ -452,6 +484,9 @@ def _apply_common_filters(q, status=None, company=None, source=None, h1b_verdict
         vals = [c.strip() for c in company.split(",") if c.strip()]
         # Caller is expected to pre-expand aliases via _expand_company_filter
         q = q.filter(func.lower(Job.company).in_([v.lower() for v in vals]))
+    clause = _hidden_company_clause(application_companies)
+    if clause is not None:
+        q = q.filter(clause)
     if source:
         vals = [s.strip() for s in source.split(",") if s.strip()]
         q = q.filter(Job.source.in_(vals)) if len(vals) > 1 else q.filter(Job.source == vals[0])
@@ -509,6 +544,7 @@ def unscored_ids(limit: Annotated[int, Query(ge=0, le=10000)] = 500, db: Session
 @router.get("/companies/list")
 def list_job_companies(
     status: Optional[str] = None,
+    exclude_application_status: Optional[str] = None,
     source: Optional[str] = None,
     h1b_verdict: Optional[str] = None,
     min_score: Optional[int] = None,
@@ -527,13 +563,14 @@ def list_job_companies(
 ):
     """Return distinct canonical company names from jobs matching current filters, sorted, with aliases collapsed to their parent (e.g. 'Audible' -> 'Amazon'); with ?counts=1, returns [{name, count}] sorted by open-role count."""
     from backend.models.db import build_company_lookup
+    application_companies = _application_companies(db, exclude_application_status)
     if counts:
         from sqlalchemy import func
         cq = db.query(Job.company, func.count(Job.id)).filter(Job.company.isnot(None), Job.company != "")
         cq = _apply_common_filters(cq, status=status, source=source, h1b_verdict=h1b_verdict,
                                    min_score=min_score, saved=saved, title_search=title_search,
                                    remote=remote, location=location, arrangement=arrangement, link_kind=link_kind, open_state=open_state, min_salary=min_salary, max_salary=max_salary,
-                                   search_id=search_id).group_by(Job.company)
+                                   search_id=search_id, application_companies=application_companies).group_by(Job.company)
         lookup = build_company_lookup(db)
         agg = {}
         for name, cnt in cq.all():
@@ -545,7 +582,7 @@ def list_job_companies(
     q = _apply_common_filters(q, status=status, source=source, h1b_verdict=h1b_verdict,
                               min_score=min_score, saved=saved, title_search=title_search,
                               remote=remote, location=location, arrangement=arrangement, link_kind=link_kind, open_state=open_state, min_salary=min_salary, max_salary=max_salary,
-                              search_id=search_id)
+                              search_id=search_id, application_companies=application_companies)
     raw_names = [r[0] for r in q.all()]
     lookup = build_company_lookup(db)
     canonical = set()
@@ -560,6 +597,7 @@ def list_job_sources(
     counts: Optional[bool] = None,
     status: Optional[str] = None,
     company: Optional[str] = None,
+    exclude_application_status: Optional[str] = None,
     h1b_verdict: Optional[str] = None,
     min_score: Optional[int] = None,
     saved: Optional[bool] = None,
@@ -579,6 +617,7 @@ def list_job_sources(
     # ?counts=1 returns [{name, count}] so the dropdown can show how many jobs each value has
     q = (db.query(Job.source, func.count(Job.id)) if counts else db.query(Job.source).distinct()).filter(Job.source.isnot(None), Job.source != "")
     q = _apply_common_filters(q, status=status, company=company, h1b_verdict=h1b_verdict,
+                              application_companies=_application_companies(db, exclude_application_status),
                               min_score=min_score, saved=saved, title_search=title_search,
                               remote=remote, location=location, arrangement=arrangement, link_kind=link_kind, open_state=open_state, min_salary=min_salary, max_salary=max_salary,
                               search_id=search_id)
@@ -593,6 +632,7 @@ def list_job_verdicts(
     counts: Optional[bool] = None,
     status: Optional[str] = None,
     company: Optional[str] = None,
+    exclude_application_status: Optional[str] = None,
     source: Optional[str] = None,
     min_score: Optional[int] = None,
     saved: Optional[bool] = None,
@@ -612,6 +652,7 @@ def list_job_verdicts(
     # ?counts=1 returns [{name, count}] so the dropdown can show how many jobs each value has
     q = (db.query(Job.h1b_verdict, func.count(Job.id)) if counts else db.query(Job.h1b_verdict).distinct()).filter(Job.h1b_verdict.isnot(None), Job.h1b_verdict != "")
     q = _apply_common_filters(q, status=status, company=company, source=source,
+                              application_companies=_application_companies(db, exclude_application_status),
                               min_score=min_score, saved=saved, title_search=title_search,
                               remote=remote, location=location, arrangement=arrangement, link_kind=link_kind, open_state=open_state, min_salary=min_salary, max_salary=max_salary,
                               search_id=search_id)
@@ -632,6 +673,7 @@ _VERDICT_ORDER = {"likely": 0, "possible": 1, "unlikely": 2, "unknown": 3}
 def job_facets(
     status: Optional[str] = None,
     company: Optional[str] = None,
+    exclude_application_status: Optional[str] = None,
     source: Optional[str] = None,
     h1b_verdict: Optional[str] = None,
     min_score: Optional[int] = None,
@@ -660,7 +702,7 @@ def job_facets(
     currently selected but no longer matches is still listed, with count 0, so the
     menu can show it as picked instead of dropping it silently.
 
-    Returns {companies, sources, h1b_verdicts, statuses, locations, score_bands},
+    Returns {companies, sources, h1b_verdicts, statuses, application_statuses, locations, score_bands},
     each a list of {name, count}; `score_bands` names the threshold ("70") and
     counts the jobs at or above it with the score filter itself lifted.
     `locations` carries a `key` for the filter and a `level` (0 country, 1 region,
@@ -670,7 +712,8 @@ def job_facets(
     expanded = _expand_company_filter(db, company)
     base = dict(status=status, company=expanded, source=source, h1b_verdict=h1b_verdict,
                 min_score=min_score, saved=saved, title_search=title_search, remote=remote, location=location, arrangement=arrangement, link_kind=link_kind, open_state=open_state,
-                min_salary=min_salary, max_salary=max_salary, search_id=search_id)
+                min_salary=min_salary, max_salary=max_salary, search_id=search_id,
+                application_companies=_application_companies(db, exclude_application_status))
 
     def _counts(col, drop):
         """(value, count) rows for one column with that column's own filter lifted."""
@@ -819,6 +862,16 @@ def job_facets(
         arrangements.append({"name": value,
                              "count": int(q.filter(clause).scalar() or 0)})
 
+    # application statuses: counted with the Applications filter itself lifted, as arrangements are
+    app_kw = dict(base)
+    app_kw["application_companies"] = None
+    application_statuses = []
+    for value in APPLICATION_STATUSES:
+        names = _application_companies(db, value)
+        q = _apply_common_filters(db.query(func.count(Job.id)), **app_kw)
+        application_statuses.append({"name": value,
+                                     "count": int(q.filter(func.lower(Job.company).in_(names)).scalar() or 0)})
+
     # score bands: the score filter is the one lifted, so each preset says how many
     # jobs it would leave from where the other filters already stand
     score_kw = dict(base)
@@ -836,6 +889,7 @@ def job_facets(
         "statuses": statuses,
         "locations": locations,
         "arrangements": arrangements,
+        "application_statuses": application_statuses,
         "score_bands": score_bands,
         "open_states": _open_state_counts(),
         "link_kinds": [{"name": n, "count": c}
