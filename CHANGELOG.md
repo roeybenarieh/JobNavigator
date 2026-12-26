@@ -9,6 +9,7 @@ Releases are named major.minor ("3.0"); tags before 3.0 carry a `.0` patch (`v2.
 ## [Unreleased]
 
 ### Changed
+- **Tailoring reads the first 8,000 characters** of a job description, as scoring does (it was 6,000); a pasted description keeps the same characters on its copy. No setting controls the length, so it is fixed in `backend/api/routes_resumes.py`.
 - **Docs: `ALLOWED_ORIGINS`** (#53, by @NeoAnthropocene): `.env.example` and Getting started explain how to allow another dashboard port or the extension's `chrome-extension://` origin for CORS, and that the backend container must be recreated afterwards.
 - **Stats schedule table:** the daily telemetry send is no longer listed; it still runs on its schedule.
 - **Short title-include words match whole words:** in a company's title include rule and a search's include keywords, a word of up to three letters (PM, TPM, PMO, AI) now matches only as a whole word, a plural "s" allowed, so `PM` keeps "Senior PM, Payments" and "PM-T" but no longer matches "Development" or "Shipment". Longer keywords stay substring matches ("product manag" still matches "Product Management"). The JobSpy include filter and the search Test preview now escape keywords instead of reading them as regular expressions.

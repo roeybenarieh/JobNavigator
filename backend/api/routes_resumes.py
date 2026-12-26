@@ -1115,7 +1115,7 @@ async def _tailor_impl(base_resume_id: str, job_id: str | None, job_description_
 
         prompt = prompt_template.replace("{resume_json}", _json.dumps(resume_sections, indent=2))
         from backend.analyzer.prompt_fence import fence
-        prompt = prompt.replace("{job_description}", fence(jd_text[:6000], "JOB POSTING"))
+        prompt = prompt.replace("{job_description}", fence(jd_text[:8000], "JOB POSTING"))
 
         system = (
             "You are an expert resume tailor. Rewrite the resume to align with the "
@@ -1173,7 +1173,7 @@ async def _tailor_impl(base_resume_id: str, job_id: str | None, job_description_
         # A copy tailored from a pasted description has no Job row, so keep the text
         # it was written against on the copy under an "_"-prefixed key, which _render_html and the editors ignore.
         if not job_id and jd_text:
-            tailored_data["_tailor_context"] = {"job_description": jd_text[:6000], "source": "freeform"}
+            tailored_data["_tailor_context"] = {"job_description": jd_text[:8000], "source": "freeform"}
 
         name = f"{base_name} \u2192 {job_name}" if job_name else f"{base_name} (tailored)"
 
