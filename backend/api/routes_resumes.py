@@ -1690,7 +1690,7 @@ def _build_docx(json_data: dict, fmt: str, footer_text: str = "") -> bytes:
     if items("education"):
         doc.add_heading("Education", level=2)
         for education in items("education"):
-            row(education.get("school") or "", education.get("location") or "")
+            row(education.get("school") or "", ", ".join(str(x) for x in (education.get("location"), education.get("years")) if x))
             if education.get("degree"):
                 runs(doc.add_paragraph(), education["degree"])
     for key, title in (("projects", "Projects"), ("publications", "Publications")):
@@ -1770,7 +1770,7 @@ async def parse_resume_pdf(pdf_bytes: bytes, db: Session) -> dict:
     if len(extracted_text.strip()) < 50:
         raise HTTPException(status_code=422, detail="Could not extract enough text from PDF. It may be image-based.")
 
-    schema_example = '{"header":{"name":"","contact_items":[{"text":"location"},{"text":"email","url":"mailto:email"},{"text":"LinkedIn","url":"linkedin.com/in/..."},{"text":"phone"}]},"summary":"","experience":[{"company":"","title":"","location":"","date":"","description":"","bullets":[]}],"skills":{},"education":[{"school":"","location":"","degree":""}],"projects":[],"publications":[]}'
+    schema_example = '{"header":{"name":"","contact_items":[{"text":"location"},{"text":"email","url":"mailto:email"},{"text":"LinkedIn","url":"linkedin.com/in/..."},{"text":"phone"}]},"summary":"","experience":[{"company":"","title":"","location":"","date":"","description":"","bullets":[]}],"skills":{},"education":[{"school":"","location":"","degree":"","years":""}],"projects":[],"publications":[]}'
 
     system_prompt = "You are a resume parser. Extract structured data from resume text. Return ONLY valid JSON, no markdown fences."
     user_prompt = (

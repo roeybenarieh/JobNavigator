@@ -278,7 +278,7 @@ ul.bullets li {
     <div class="edu-entry">
       <div class="edu-row">
         <span class="edu-school">{{ edu.school }}</span>
-        <span class="edu-location">{{ edu.location }}</span>
+        <span class="edu-location">{{ [edu.location, edu.years] | select | join(", ") }}</span>
       </div>
       {% if edu.degree %}
       <div class="edu-degree">{{ edu.degree }}</div>

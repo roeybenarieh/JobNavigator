@@ -381,7 +381,7 @@ ul.bullets li {
         </span>
 
         <span class="edu-location">
-          {{ edu.location }}
+          {{ [edu.location, edu.years] | select | join(", ") }}
         </span>
 
       </div>
