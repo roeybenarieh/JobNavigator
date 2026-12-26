@@ -28,7 +28,7 @@
 // LINE-HEIGHTS are whole pixels. Fixed-height flex controls carry `v2-ctl`
 // (line-height:1); a single line centred in a fixed box renders identically at
 // any line-height, so that is pixel-safe.
-import React, { useEffect, useRef, useState } from 'react'
+import React, { useEffect, useId, useRef, useState } from 'react'
 import './theme.css'
 import { useEscape, useSingleOpen, useSnapTop } from './hooks'
 import { useTheme } from './theme'
@@ -1134,6 +1134,50 @@ export function GlyphBadge({
         ...(on ? GLYPH_ON : (GLYPH_TONE[tone] || GLYPH_TONE.accent)),
         ...(live ? { cursor: disabled ? 'default' : 'pointer' } : null), ...style,
       }}>{mark}</span>
+  )
+}
+
+// A help bubble behind an info glyph. The bubble (`children`) shows while the glyph is hovered or
+// focused, or after a tap (touch screens have no hover); Escape dismisses it. The glyph is a button
+// named by `label`, and the bubble is a role="tooltip" it is described by, so a screen reader reads
+// it on focus.
+export function InfoHover({ label, width = 360, children }) {
+  const id = useId()
+  const [hover, setHover] = useState(false)
+  const [focus, setFocus] = useState(false)
+  const [tapped, setTapped] = useState(false)
+  const [dismissed, setDismissed] = useState(false)
+  const open = !dismissed && (hover || focus || tapped)
+  return (
+    <span
+      style={{ position: 'relative', display: 'inline-flex', flex: '0 0 auto' }}
+      onMouseEnter={() => { setHover(true); setDismissed(false) }}
+      onMouseLeave={() => setHover(false)}
+      onFocus={() => { setFocus(true); setDismissed(false) }}
+      onBlur={(e) => { if (!e.currentTarget.contains(e.relatedTarget)) { setFocus(false); setTapped(false) } }}
+      onKeyDown={(e) => { if (e.key === 'Escape') { setDismissed(true); setTapped(false) } }}>
+      <button type="button" aria-label={label} aria-expanded={open} aria-describedby={open ? id : undefined}
+        onClick={() => { setTapped((v) => !v); setDismissed(false) }}
+        style={{
+          width: 15, height: 15, padding: 0, flex: '0 0 auto', cursor: 'pointer',
+          display: 'flex', alignItems: 'center', justifyContent: 'center', borderRadius: 'var(--radius-control)',
+          fontSize: GLYPH_SIZE[15], fontWeight: 400, fontFamily: 'var(--font-display)', fontStyle: 'italic',
+          ...(open ? GLYPH_ON : GLYPH_TONE.outline),
+        }}>
+        {/* the italic serif 'i' has no descender and slants right, so flex centring leaves its ink
+            high and right of the circle's centre; the same nudge the row info badge uses */}
+        <span style={{ display: 'block', transform: 'translate(-0.9px, 1.4px)' }}>i</span>
+      </button>
+      {/* the transparent top padding bridges the gap, so the pointer can reach the bubble without leaving the glyph's hover area */}
+      {open && (
+        <span style={{ position: 'absolute', top: '100%', left: 0, zIndex: 40, paddingTop: 8, width, maxWidth: 'calc(100vw - 32px)' }}>
+          <Surface id={id} role="tooltip" radius="row" pad="10px 12px"
+            style={{ fontSize: 12, lineHeight: '18px', color: 'var(--text-2)', textWrap: 'pretty' }}>
+            {children}
+          </Surface>
+        </span>
+      )}
+    </span>
   )
 }
 
