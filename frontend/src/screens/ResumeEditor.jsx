@@ -37,9 +37,11 @@ function wordDiff(a = '', b = '') {
     after: sa < aw.length ? ' ' + aw.slice(sa).join(' ') : '',
   }
 }
-// changes a tailored copy carries vs its base: modified summary/bullets + added (suggested) bullets
-function computeChanges(base, copy) {
-  if (!base || !copy) return []
+// changes a tailored copy carries vs its base: modified summary/bullets + added (suggested) bullets.
+// With no base to diff against (a Persona tailor, or a base that is gone) the copy stands in for it, so only its suggested bullets remain.
+export function computeChanges(base, copy) {
+  if (!copy) return []
+  base = base || copy
   const out = []
   const sd = wordDiff(base.summary, copy.summary)
   if (sd) out.push({ key: 'summary', where: 'Summary', kind: 'modified', path: 'summary', baseText: base.summary || '', ...sd })
@@ -96,6 +98,8 @@ export default function ResumeEditor() {
   const [pdfErr, setPdfErr] = useState(false)      // last preview render failed
   const [pdfNonce, setPdfNonce] = useState(0)      // Retry re-arms the preview effect
   const [baseData, setBaseData] = useState(null)   // parent json_data (for diff + inline marks)
+  const [baseErr, setBaseErr] = useState(false)    // the parent is linked but could not be loaded
+  const [linkOpen, setLinkOpen] = useState(false)  // pick the base a copy with no parent is linked to
   const [jobData, setJobData] = useState(null)     // the copy's job (cv_scores, status)
   const [tracers, setTracers] = useState([])
   const [coverExists, setCoverExists] = useState(false)
@@ -248,7 +252,7 @@ export default function ResumeEditor() {
   const docIdRef = useRef(null)
   docIdRef.current = doc ? String(doc.id) : null
 
-  const changes = useMemo(() => (isCopy && baseData && data ? computeChanges(baseData, data) : []), [isCopy, baseData, data])
+  const changes = useMemo(() => (isCopy && data ? computeChanges(baseData, data) : []), [isCopy, baseData, data])
   const changedSections = useMemo(() => {
     const s = new Set()
     changes.forEach((c) => { if (c.key === 'summary') s.add('Summary'); else if (c.key.startsWith('exp')) s.add('Experience'); else if (c.key.startsWith('sk:')) s.add('Skills') })
@@ -277,9 +281,10 @@ export default function ResumeEditor() {
       }
       if (doc && doc.parent_id) {
         const mine = String(doc.id)
-        return api.get(`/resumes/${doc.parent_id}`).then(({ data: p }) => { if (docIdRef.current === mine) { setBaseData(p.json_data || null); setParentName(p.name || null) } }).catch(() => { /* silent: the diff marks and the base name degrade to the name heuristic */ })
+        setBaseErr(false)
+        return api.get(`/resumes/${doc.parent_id}`).then(({ data: p }) => { if (docIdRef.current === mine) { setBaseData(p.json_data || null); setParentName(p.name || null) } }).catch(() => { if (docIdRef.current === mine) setBaseErr(true) })
       }
-      setBaseData(null); setParentName(null)
+      setBaseData(null); setParentName(null); setBaseErr(false)
       return null
     },
     () => {
@@ -484,6 +489,23 @@ export default function ResumeEditor() {
     pushToast({ kind: 'success', msg: 'Review applied — declined changes restored to base.' })
   }, [changes, data, id, onData, pushToast])
 
+  // Links a copy with no base to the base it came from, so its changes can be compared again.
+  // Only the link is written; the copy's content is left as it is.
+  const linkBase = useCallback(async (bid) => {
+    setLinkOpen(false)
+    const mine = String(id)
+    try {
+      const { data: p } = await api.get(`/resumes/${bid}`)
+      await api.patch(`/resumes/${mine}`, { parent_id: bid })
+      if (docIdRef.current !== mine) return
+      setDoc((d) => (d && String(d.id) === mine ? { ...d, parent_id: bid } : d))
+      setBaseData(p.json_data || null); setParentName(p.name || null); setBaseErr(false)
+      pushToast({ kind: 'success', msg: `Linked to ${p.name || 'the base'}. Changes are compared again.` })
+    } catch (e) {
+      pushToast({ kind: 'error', msg: `Could not link the base — ${e.response?.data?.detail || e.message || 'try again'}.` })
+    }
+  }, [id, pushToast])
+
   // ── json_data mutation (mirrors v1 ResumeContentEditor) ────────────────────
   useTitle(doc?.name)
   const { mutate, setField } = makeMutators(data, onData)
@@ -554,6 +576,15 @@ export default function ResumeEditor() {
                   </>
                 )
               })()}
+              {!doc.parent_id && (
+                <>
+                  <BandRule />
+                  <NavLink onClick={() => setLinkOpen(true)} title="This copy has no base résumé, so its tailoring changes can’t be compared. Pick the base it came from." style={{ position: 'relative', top: '1px' }}>
+                    <span style={{ color: 'var(--warn)' }}>not linked to a base · link ↗</span>
+                  </NavLink>
+                </>
+              )}
+              {baseErr && <span style={{ color: 'var(--warn)' }}> · base résumé couldn’t load</span>}
               </>}
             </div>
             <Helper style={{ whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
@@ -584,7 +615,7 @@ export default function ResumeEditor() {
                   <MenuItem icon="✦" hint="adds a copy" onClick={() => { setHeadMenu(false); setTailorOpen(true) }}>Re-tailor…</MenuItem>
                   <MenuItem icon="◎" hint="score only" onClick={() => runScore('light')}>Score again · light</MenuItem>
                   <MenuItem icon="◎" hint="with report" onClick={() => runScore('full')}>Score again · full</MenuItem>
-                  {changes.length > 0 && <MenuItem icon="≋" hint={`${changes.length} to review`} onClick={() => { setHeadMenu(false); setReviewOpen(true) }}>Review changes</MenuItem>}
+                  {changes.length > 0 && <MenuItem icon="≋" hint={reviewed ? `${changes.length} applied` : `${changes.length} to review`} onClick={() => { setHeadMenu(false); setReviewOpen(true) }}>Review changes</MenuItem>}
                   <MenuItem icon="✎" onClick={startRename}>Rename</MenuItem>
                   <Rule style={{ margin: '4px 8px' }} />
                   <MenuHead>Job</MenuHead>
@@ -687,6 +718,7 @@ export default function ResumeEditor() {
         ? <RetailorModal doc={doc} job={jobData} chain={tailorChain} onClose={() => setTailorOpen(false)} onRun={runRetailor} pushToast={pushToast} />
         : <TailorModal doc={doc} chain={tailorChain} onClose={() => setTailorOpen(false)} onRun={runTailor} pushToast={pushToast} />)}
       {reviewOpen && <ReviewModal changes={changes} onClose={() => setReviewOpen(false)} onApply={applyReview} />}
+      {linkOpen && <LinkBaseModal onClose={() => setLinkOpen(false)} onLink={linkBase} pushToast={pushToast} />}
       {confirm && <ConfirmDialog {...confirm} onCancel={() => setConfirm(null)} />}
 
       <ToastStack toasts={toasts} onClose={dismissToast} />
@@ -800,6 +832,33 @@ function RetailorModal({ doc, job, chain, onClose, onRun, pushToast }) {
             onClick={() => setBaseId(o.id)} />
         ))}
         {options.length === 0 && <Band interactive={false} style={{ padding: 12 }}><Helper>No base résumés yet.</Helper></Band>}
+      </div>
+    </ChoiceModal>
+  )
+}
+
+// ── link a copy that has no base to the base it came from ────────────────────
+function LinkBaseModal({ onClose, onLink, pushToast }) {
+  const [bases, setBases] = useState([])
+  const [baseId, setBaseId] = useState(null)
+
+  useEffect(() => {
+    api.get('/resumes', { params: { is_base: true } }).then(({ data }) => setBases(data || [])).catch((e) => { console.error(e); pushToast?.({ kind: 'error', msg: 'Could not load your base résumés.' }) })
+  }, [pushToast])
+
+  return (
+    <ChoiceModal
+      title="Link to a base résumé"
+      sub="Compares this copy with its base, so its tailoring changes show again"
+      onClose={onClose}
+      action="Link base" actionDisabled={!baseId}
+      onAction={() => onLink(baseId)}>
+      <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+        <Label>Base résumé</Label>
+        {bases.map((b) => (
+          <ChoiceRow key={b.id} on={baseId === String(b.id)} label={b.name} hint="base résumé" onClick={() => setBaseId(String(b.id))} />
+        ))}
+        {bases.length === 0 && <Band interactive={false} style={{ padding: 12 }}><Helper>No base résumés yet.</Helper></Band>}
       </div>
     </ChoiceModal>
   )
