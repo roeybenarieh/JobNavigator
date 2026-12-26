@@ -164,6 +164,8 @@ async def test_injected_script_does_not_run_and_internal_requests_are_blocked(mo
     try:
         # Control: the same payload in an ordinary page does run, so the check below means something.
         page = await browser.new_page()
+        # Keep the script-enabled control, but never send its probes to real services.
+        await page.route("**/*", lambda route: route.abort())
         await page.set_content(PAYLOAD)
         assert "PWNED" in await page.inner_text("body")
         await page.close()
