@@ -614,7 +614,7 @@ export default function Settings() {
       ]],
       ['autofill', '', 'Autofill', '', [
         B('Default answer length', 'Target length for form answers, in characters.', 'autofill_default_length', { mono: true, int: true, w: '135px' }),
-        E('Autofill prompt', 'Answers as the candidate, from Persona autofill content only.', 'autofill_prompt', { sub: 'placeholders: {persona} {qa_bank} {company} {position} {question} {max_chars}' }),
+        E('Autofill prompt', 'Answers as the candidate, from Persona autofill content. A posting is context only.', 'autofill_prompt', { sub: 'placeholders: {persona} {qa_bank} {company} {position} {job_description} {question} {max_chars}' }),
         E('Field patterns', 'Maps form-field names to Persona fields.', 'autofill_field_patterns', { json: true, sub: 'JSON — Persona field → name patterns' }),
         E('Option synonyms', 'Normalises dropdown options.', 'autofill_option_synonyms', { json: true, sub: 'JSON — canonical option → synonyms' }),
       ]],

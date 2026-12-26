@@ -377,6 +377,8 @@ DEFAULT_SETTINGS = {
         "Use ONLY facts from the candidate profile and the reusable Q&A bank below. Never invent employers, "
         "titles, metrics, or skills. If the Q&A bank already answers this (or a close variant), adapt that answer "
         "to this company and role instead of writing from scratch.\n\n"
+        "If a job posting is included, use it to choose which of the candidate's facts fit this role and to match its language where true. "
+        "The posting describes the job, not the candidate: it is never a source of facts about the candidate.\n\n"
         "Write like a real person: specific, direct, plain. No corporate filler or buzzwords (no 'leverage', "
         "'passionate', 'excited to', 'thrilled', 'synergy', 'mission-driven'), no generic mission-statement lines, "
         "no restating the question. ASCII only, no em-dashes. Keep it at or under {max_chars} characters.\n\n"
@@ -385,9 +387,10 @@ DEFAULT_SETTINGS = {
         "CANDIDATE PROFILE:\n{persona}\n\n"
         "Q&A BANK (reusable prior answers):\n{qa_bank}\n\n"
         "TARGET: {company} - {position}\n"
+        "{job_description}\n"
         "QUESTION: {question}\n\n"
         "Return ONLY this JSON:\n{\"answer\": \"...\"}",
-        "Editable application-autofill LLM prompt. Placeholders: {persona}, {qa_bank}, {company}, {position}, {question}, {max_chars}."
+        "Editable application-autofill LLM prompt. Placeholders: {persona}, {qa_bank}, {company}, {position}, {job_description}, {question}, {max_chars}."
     ),
     "prep_include": ("resume,posting,notes",
         "Sections the interview prep handover includes by default (comma-separated: resume, posting, notes)"),
@@ -1179,6 +1182,8 @@ def cleanup_removed_settings(db):
         # server settings — they're per-browser preferences.
         "autofill_structured_enabled",
         "autofill_structured_trigger",
+        # Replaced by the {job_description} placeholder in the autofill prompt.
+        "autofill_include_posting",
     ]
     for key in removed_keys:
         # the install row and every account's own row

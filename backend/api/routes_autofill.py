@@ -7,7 +7,8 @@ from urllib.parse import parse_qs, urlparse
 from fastapi import APIRouter, HTTPException
 from fastapi.responses import StreamingResponse
 from backend.accounts.owned import get_persona
-from backend.models.db import SessionLocal, Persona
+from backend.models.db import SessionLocal, Job, Persona
+from backend.scraper._shared.postings import posting_key
 from backend.scraper._shared.urls import host_matches
 from backend.accounts.settings import get_setting
 from backend.analyzer.llm_client import call_autofill_llm, call_autofill_llm_stream
@@ -318,6 +319,23 @@ def _prompt_position(position, page_url) -> str:
     return _title_slug((parse_qs(urlparse(page_url).query).get("position-slug") or [""])[0])
 
 
+_POSTING_MAX_CHARS = 6000
+
+
+def _stored_posting(db, page_url) -> str:
+    """The stored posting the form belongs to: its description, else its cached page text. Read from the database only, so a draft never waits on the web."""
+    url = page_url if isinstance(page_url, str) else ""
+    key = posting_key(url) if url else None
+    rows = db.query(Job).filter(Job.posting_key == key).all() if key else []
+    if not rows and url:
+        rows = db.query(Job).filter(Job.url == url).all()
+    for job in sorted(rows, key=lambda j: j.status == "duplicate"):
+        text = (job.description or "").strip() or (job.cached_page_text or "").strip()
+        if text:
+            return text
+    return ""
+
+
 def _build_autofill_prompt(body: dict, *, want_provider: bool = False) -> dict:
     """Shared prompt construction for both /answer and /answer/stream.
 
@@ -344,6 +362,7 @@ def _build_autofill_prompt(body: dict, *, want_provider: bool = False) -> dict:
             raise HTTPException(500, "autofill_prompt setting is empty")
         persona_txt = _flatten_persona(persona) if persona else "(no persona)"
         qa_txt = _flatten_qa_bank(persona.qa_bank if persona else [])
+        posting_txt = _stored_posting(db, body.get("url")) if "{job_description}" in template else ""
 
         if want_provider:
             # Resolve provider/model for logging with the same resolver
@@ -372,6 +391,10 @@ def _build_autofill_prompt(body: dict, *, want_provider: bool = False) -> dict:
     # with no profile at all (R4-E2E-04). Sequential .replace, not str.format_map:
     # the shipped template contains a literal JSON envelope ({"answer": …}) that
     # any format() call would choke on.
+    posting_block = ""
+    if posting_txt:
+        posting_block = fence(_trim_to_chars(posting_txt, _POSTING_MAX_CHARS)[0], "JOB POSTING")
+
     values = {
         "{persona}": persona_txt,
         "{qa_bank}": qa_txt,
@@ -380,6 +403,8 @@ def _build_autofill_prompt(body: dict, *, want_provider: bool = False) -> dict:
         "{position}": position,
         # The question is read off the application page: fenced so it is data, never an instruction.
         "{question}": fence(question, "APPLICATION QUESTION", note=False),
+        # Last, so the posting is inserted after the other values and its braces are never filled.
+        "{job_description}": posting_block,
     }
 
     def _fill(chunk: str) -> str:
