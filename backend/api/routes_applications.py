@@ -49,6 +49,27 @@ class ApplicationCreate(BaseModel):
     status: Optional[str] = None          # applied|interview|offer (Log-application modal)
     applied_at: Optional[str] = None      # ISO date/datetime for back-dated entries
     location: Optional[str] = None        # optional; the feed's territorial filter reads it
+    attach_to: Optional[str] = None       # a job id: pin this application to an existing role row
+    force_new: Optional[bool] = False     # log as a separate row even when the role already exists
+
+
+def _role_candidates(db, company: str, title: str, url: str):
+    """Visible jobs the role already has, as a list of dicts the UI can show, or None when it has none.
+    The same-role check (same_role.role_hash) reads the employer, the title and the posting's link."""
+    from backend.models.db import Job
+    from backend.scraper._shared.same_role import role_hash
+    key = role_hash(company, title, url)
+    if not key:
+        return None
+    rows = (db.query(Job)
+            .filter(Job.role_hash == key,
+                    (Job.status.is_(None)) | (Job.status.notin_(["ignored", "duplicate"])),
+                    Job.duplicate_of.is_(None))
+            .order_by(Job.discovered_at.asc()).all())
+    if not rows:
+        return None
+    return [{"id": str(j.id), "company": j.company, "title": j.title, "location": j.location,
+             "status": j.status, "url": j.url} for j in rows]
 
 
 class InterviewCreate(BaseModel):
@@ -329,7 +350,21 @@ def create_application(
     external_id = make_external_id(data.company, data.title, data.url)
 
     job = db.query(Job).filter(Job.external_id == external_id).first()
+    if not job and data.attach_to:
+        # The user chose an existing role row to pin this application to.
+        job = db.query(Job).filter(Job.id == data.attach_to).first()
+        if not job:
+            raise HTTPException(status_code=404, detail="attach_to job not found")
     if not job:
+        # The same role already logged under another link: ask before creating a second row.
+        if not data.force_new:
+            candidates = _role_candidates(db, data.company, data.title, data.url)
+            if candidates:
+                raise HTTPException(
+                    status_code=409,
+                    detail={"conflict": "same_role", "message": "This role is already in your feed.",
+                            "candidates": candidates},
+                )
         job = Job(
             external_id=external_id,
             company=data.company,

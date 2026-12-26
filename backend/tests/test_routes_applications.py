@@ -78,6 +78,75 @@ def test_create_application_dedups_by_url(api_client, test_db):
     )
 
 
+def test_create_application_asks_before_linking_a_same_role(api_client, test_db):
+    """A same role logged under a different URL returns 409 with candidates, not a second job."""
+    _seed_first_run(test_db)
+    from backend.models.db import Job
+    from backend.scraper._shared.same_role import role_hash
+    test_db.add(Job(external_id="existing-1", content_hash="ch-1", company="VAST Data",
+                    title="Senior Infrastructure Developer", url="https://vastdata.com/careers/co/1",
+                    status="new", role_hash=role_hash("VAST Data", "Senior Infrastructure Developer")))
+    test_db.commit()
+
+    resp = api_client.post("/api/applications", json={
+        "company": "VAST Data",
+        "title": "Senior Infrastructure Developer",
+        "url": "https://www.comeet.com/jobs/vastdata/43.001/senior-infrastructure-developer/58.D1A",
+    })
+    assert resp.status_code == 409, resp.text
+    detail = resp.json()["detail"]
+    assert detail["conflict"] == "same_role"
+    assert detail["candidates"], "expected the existing job as a candidate"
+    assert detail["candidates"][0]["company"] == "VAST Data"
+    # nothing new was written
+    jobs = test_db.query(Job).filter(Job.company == "VAST Data").all()
+    assert len(jobs) == 1
+
+
+def test_create_application_attach_to_links_to_the_existing_role(api_client, test_db):
+    """attach_to pins the application to the existing job row instead of creating another."""
+    _seed_first_run(test_db)
+    from backend.models.db import Job
+    from backend.scraper._shared.same_role import role_hash
+    existing = Job(external_id="existing-2", content_hash="ch-2", company="VAST Data",
+                   title="Senior Infrastructure Developer", url="https://vastdata.com/careers/co/2",
+                   status="new", role_hash=role_hash("VAST Data", "Senior Infrastructure Developer"))
+    test_db.add(existing)
+    test_db.commit()
+
+    resp = api_client.post("/api/applications", json={
+        "company": "VAST Data",
+        "title": "Senior Infrastructure Developer",
+        "url": "https://www.comeet.com/jobs/vastdata/43.001/senior-infrastructure-developer/58.D1B",
+        "attach_to": str(existing.id),
+    })
+    assert resp.status_code in (200, 201), resp.text
+    assert resp.json()["job_id"] == str(existing.id)
+    from backend.models.db import Job
+    assert test_db.query(Job).filter(Job.company == "VAST Data").count() == 1
+
+
+def test_create_application_force_new_keeps_a_separate_role_row(api_client, test_db):
+    """force_new creates a second job for the same role when the user insists."""
+    _seed_first_run(test_db)
+    from backend.models.db import Job
+    from backend.scraper._shared.same_role import role_hash
+    test_db.add(Job(external_id="existing-3", content_hash="ch-3", company="VAST Data",
+                    title="Senior Infrastructure Developer", url="https://vastdata.com/careers/co/3",
+                    status="new", role_hash=role_hash("VAST Data", "Senior Infrastructure Developer")))
+    test_db.commit()
+
+    resp = api_client.post("/api/applications", json={
+        "company": "VAST Data",
+        "title": "Senior Infrastructure Developer",
+        "url": "https://www.comeet.com/jobs/vastdata/43.001/senior-infrastructure-developer/58.D1C",
+        "force_new": True,
+    })
+    assert resp.status_code in (200, 201), resp.text
+    from backend.models.db import Job
+    assert test_db.query(Job).filter(Job.company == "VAST Data").count() == 2
+
+
 def test_create_application_auto_creates_company(api_client, test_db):
     """POST with an unknown company name → Company row auto-created."""
     _seed_first_run(test_db)

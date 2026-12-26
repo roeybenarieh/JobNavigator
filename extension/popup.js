@@ -372,7 +372,25 @@ async function doApplied() {
       method: 'POST', headers: apiHeaders({ 'Content-Type': 'application/json' }),
       body: JSON.stringify({ title, company, url }),
     });
-    if (resp.status === 409) { state.applied = 'exists'; render(); clearTimeout(_saveT); _saveT = setTimeout(() => { state.applied = 'idle'; render(); }, 2200); return; }   // already logged for this posting
+    if (resp.status === 409) {
+      const detail = await resp.json().catch(() => null);
+      const detailObj = detail && detail.detail;
+      // Same role under another link: ask whether to attach or keep a separate row.
+      const cands = detailObj?.conflict === 'same_role' ? detailObj.candidates || [] : [];
+      if (cands.length) {
+        const c = cands[0];
+        const attach = confirm(`This role is already in your feed as "${c.company} — ${c.title}".\n\nOK to attach this application to that row, Cancel to keep a separate entry.`);
+        const again = await fetch(`${state.serverUrl}/api/applications`, {
+          method: 'POST', headers: apiHeaders({ 'Content-Type': 'application/json' }),
+          body: JSON.stringify(attach ? { title, company, url, attach_to: c.id } : { title, company, url, force_new: true }),
+        });
+        if (!again.ok) { await noteIfAccountGone(again); throw new Error(String(again.status)); }
+        state.applied = 'saved'; render();
+        clearTimeout(_saveT); _saveT = setTimeout(() => { state.applied = 'idle'; render(); }, 1800);
+        return;
+      }
+      state.applied = 'exists'; render(); clearTimeout(_saveT); _saveT = setTimeout(() => { state.applied = 'idle'; render(); }, 2200); return;   // already logged for this posting
+    }
     if (!resp.ok) { await noteIfAccountGone(resp); throw new Error(String(resp.status)); }
     state.applied = 'saved'; render();
     clearTimeout(_saveT); _saveT = setTimeout(() => { state.applied = 'idle'; render(); }, 1800);

@@ -912,6 +912,8 @@ function LogModal({ onClose, onSaved, onJobSaved, pushToast, onDirty }) {
   useEffect(() => { onDirty?.(!!(url.trim() || title.trim() || company.trim() || notes.trim())) }, [url, title, company, notes])
   const [busy, setBusy] = useState(false)
   const [reading, setReading] = useState(false)
+  const [conflict, setConflict] = useState(null)   // the 409 same-role detail {conflict, candidates}
+  const [picked, setPicked] = useState(null)        // which candidate to attach to
   const isApp = !LOG_JOB_STATUSES.includes(status)
   const cvName = resumes.find((r) => r.id === cv)?.name || ''
 
@@ -947,8 +949,9 @@ function LogModal({ onClose, onSaved, onJobSaved, pushToast, onDirty }) {
   }
 
   // Writes the row and reports {jobId, done}: `done` is what the screen does with it —
-  // select the new application, or open the feed at the new job.
-  const persist = async (attached) => {
+  // select the new application, or open the feed at the new job. `attachTo` pins the row to
+  // an existing role; `forceNew` keeps it as a separate row after the user answers the prompt.
+  const persist = async ({ cv, attachTo, forceNew } = {}) => {
     const body = { url: url.trim(), title: title.trim(), company: company.trim() }
     if (!isApp) {
       const { data } = await api.post('/jobs/manual', { ...body, status })
@@ -956,15 +959,16 @@ function LogModal({ onClose, onSaved, onJobSaved, pushToast, onDirty }) {
     }
     const { data } = await api.post('/applications', {
       ...body,
-      cv_version_used: attached || null, notes: notes.trim() || null,
+      cv_version_used: cv || null, notes: notes.trim() || null,
       status, applied_at: when ? new Date(when + 'T12:00:00').toISOString() : null,   // local noon, never the previous UTC day
+      attach_to: attachTo || null, force_new: !!forceNew,
     })
     return { jobId: data.job_id, done: () => onSaved(data.id) }
   }
 
   // `tailorFrom` is a base résumé row {id, name}, or null for a plain save. The row is
   // saved first either way, because tailoring needs the job id.
-  const submit = async (tailorFrom) => {
+  const submit = async (tailorFrom, opts = {}) => {
     if (!title.trim() || !company.trim() || !url.trim()) {
       pushToast({ kind: 'error', msg: !url.trim() ? 'The posting URL is required — it identifies the job' : 'Title and company are required' })
       const first = [url, title, company].findIndex((v) => !v.trim()); document.querySelectorAll('input[placeholder]')[first]?.focus()
@@ -972,7 +976,7 @@ function LogModal({ onClose, onSaved, onJobSaved, pushToast, onDirty }) {
     }
     setBusy(true)
     try {
-      const { jobId, done } = await persist(tailorFrom?.name || cvName)
+      const { jobId, done } = await persist({ cv: tailorFrom?.name || cvName, ...opts })
       if (tailorFrom && jobId) {
         // A failed tailor must not lose the row that is already saved — report it and go on.
         try {
@@ -984,6 +988,10 @@ function LogModal({ onClose, onSaved, onJobSaved, pushToast, onDirty }) {
     } catch (e) {
       const existing = e.response?.status === 409 ? e.response?.data?.detail?.application_id : null
       if (existing) { pushToast({ kind: 'progress', msg: 'Already logged — opened the existing application.' }); onSaved(existing); return }
+      const conflict = e.response?.status === 409 ? e.response?.data?.detail : null
+      if (conflict?.conflict === 'same_role' && conflict.candidates?.length) {
+        setConflict(conflict); setPicked(conflict.candidates[0].id); setBusy(false); return
+      }
       pushToast({ kind: 'error', msg: `Could not save this ${isApp ? 'application' : 'job'}` + errSuffix(e) }); setBusy(false)
     }
   }
@@ -997,6 +1005,31 @@ function LogModal({ onClose, onSaved, onJobSaved, pushToast, onDirty }) {
             ? 'For applications made outside the app. Jobs marked Applied in the Feed are logged automatically.'
             : 'Adds the posting to the Job Feed at this status. No application, date or notes are stored.'}</Helper>
         </HeaderRow>
+        {conflict && (
+          <div style={{ padding: '12px 22px 0', display: 'flex', flexDirection: 'column', gap: 8 }}>
+            <Label>This role is already in your feed</Label>
+            <Helper style={{ textWrap: 'pretty' }}>This looks like the same job under another link. Attach this {isApp ? 'application' : 'job'} to an existing row, or keep it as a separate entry.</Helper>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 5 }}>
+              {conflict.candidates.map((c) => (
+                <div key={c.id} onClick={() => setPicked(c.id)}
+                  style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '7px 9px', borderRadius: 'var(--radius-cell)',
+                    border: '1px solid var(--line)', cursor: 'pointer',
+                    background: picked === c.id ? 'var(--accent-soft)' : 'transparent' }}>
+                  <input type="radio" readOnly checked={picked === c.id} />
+                  <div style={{ minWidth: 0 }}>
+                    <div style={{ fontWeight: 600, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{c.company} — {c.title}</div>
+                    <Helper>{[c.location, c.status].filter(Boolean).join(' · ') || c.url}</Helper>
+                  </div>
+                </div>
+              ))}
+            </div>
+            <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
+              <Button size="sm" disabled={!picked} onClick={() => submit(null, { attachTo: picked })}>Attach to the selected row</Button>
+              <Button size="sm" variant="secondary" onClick={() => submit(null, { forceNew: true })}>Create a separate row</Button>
+              <Helper style={{ marginLeft: 'auto' }}>pick a row to attach to</Helper>
+            </div>
+          </div>
+        )}
         <div className="v2-scroll" style={{ padding: '15px 22px', display: 'flex', flexDirection: 'column', gap: 12, maxHeight: 470, overflow: 'auto' }}>
           <div style={{ display: 'flex', flexDirection: 'column', gap: 5 }}>
             <Label>Posting URL{reading ? ' · reading…' : ''}</Label>
