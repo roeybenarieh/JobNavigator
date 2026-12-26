@@ -114,6 +114,18 @@ def default_sources(key) -> list:
     return []   # apify has no default board here: the client picks one (GET /searches/apify-boards)
 
 
+def normalize_sources(key, sources):
+    """Accept the legacy LinkedIn collection spelling, preserving collection order."""
+    if key != "linkedin_personal" or not isinstance(sources, list):
+        return sources
+    normalized = []
+    for source in sources:
+        source = "top-applicant" if source == "top_applicant" else source
+        if source not in normalized:
+            normalized.append(source)
+    return normalized
+
+
 def bad_sources(key, sources) -> Optional[str]:
     """Why `sources` does not fit this mode, or None. Apify boards are checked by the route
     (`_apify_sources`), which knows the presets; modes without a board list take none."""

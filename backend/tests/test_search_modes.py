@@ -155,6 +155,18 @@ def test_boards_are_checked_against_the_mode(api_client):
     assert r.status_code == 400 and "LinkedIn collections" in r.json()["detail"]
 
 
+def test_legacy_linkedin_collections_can_be_viewed_and_updated(api_client, test_db):
+    search = Search(name="LinkedIn Personal", search_mode="linkedin_personal", sources=["recommended", "top_applicant"])
+    test_db.add(search)
+    test_db.commit()
+    sid = str(search.id)
+    row = next(s for s in api_client.get("/api/searches").json() if s["id"] == sid)
+    assert row["sources"] == ["recommended", "top-applicant"]
+    response = api_client.patch(f"/api/searches/{sid}", json={"sources": ["recommended", "top_applicant", "top-applicant"]})
+    assert response.status_code == 200
+    assert response.json()["sources"] == ["recommended", "top-applicant"]
+
+
 def test_switching_apify_back_to_jobspy_resets_the_boards(api_client):
     sid = api_client.post("/api/searches", json={
         "name": "ap", "search_mode": "apify", "search_term": "pm", "sources": ["apify_linkedin"]}).json()["id"]

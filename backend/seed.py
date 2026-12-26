@@ -1571,7 +1571,7 @@ SEED_SEARCHES = [
         "name": "LinkedIn Personal",
         "active": False,
         "search_mode": "linkedin_personal",
-        "sources": ["recommended", "top_applicant"],
+        "sources": ["recommended", "top-applicant"],
         "title_include_keywords": [],
         "title_exclude_keywords": [],
         "company_exclude": [],

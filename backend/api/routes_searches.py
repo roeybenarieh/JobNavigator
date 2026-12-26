@@ -168,6 +168,7 @@ def _sources_for(key, sources) -> list:
         return []
     if sources is None:
         return _modes.default_sources(key)
+    sources = _modes.normalize_sources(key, sources)
     error = _modes.bad_sources(key, sources)
     if error:
         raise HTTPException(status_code=400, detail=error)
@@ -1019,7 +1020,7 @@ def _search_to_dict(s: Search, last_log=None) -> dict:
         "id": str(s.id),
         "name": s.name,
         "active": s.active,
-        "sources": s.sources,
+        "sources": _modes.normalize_sources(s.search_mode, s.sources),
         "search_mode": s.search_mode,
         "search_term": s.search_term,
         "direct_url": s.direct_url,

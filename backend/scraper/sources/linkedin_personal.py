@@ -12,6 +12,7 @@ from sqlalchemy.exc import IntegrityError
 
 from backend.models.db import SessionLocal, Job, Search, get_existing_external_ids
 from backend.accounts.settings import get_setting
+from backend.scraper.search_modes import normalize_sources
 from backend.scraper._shared.dedup import make_external_id, make_content_hash
 from backend.scraper._shared.posting_links import counts_as_new
 from backend.scraper._shared.postings import resolve_short_links
@@ -842,7 +843,7 @@ async def run(search: Search) -> dict:
             db_settings.close()
         _check_set_up(email, password)
 
-        collections_to_scrape = search.sources or ["recommended", "top-applicant"]
+        collections_to_scrape = normalize_sources("linkedin_personal", search.sources) or ["recommended", "top-applicant"]
         collections_to_scrape = [c for c in collections_to_scrape if c in ALL_COLLECTIONS]
         if not collections_to_scrape:
             collections_to_scrape = list(ALL_COLLECTIONS.keys())
@@ -1062,7 +1063,7 @@ async def preview(search, db) -> dict:
         password = get_setting(db, "linkedin_password", "")
         _check_set_up(email, password)
 
-        collections_to_scrape = search.sources or ["recommended", "top-applicant"]
+        collections_to_scrape = normalize_sources("linkedin_personal", search.sources) or ["recommended", "top-applicant"]
         collections_to_scrape = [c for c in collections_to_scrape if c in ALL_COLLECTIONS]
         if not collections_to_scrape:
             collections_to_scrape = list(ALL_COLLECTIONS.keys())
