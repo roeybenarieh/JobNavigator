@@ -31,6 +31,7 @@ DEFAULT_SETTINGS = {
     "auto_reject_after_days": ("0", "Reject applications older than N days, 0 = disabled (used by reject job)"),
     "proxy_url": ("", "Optional rotating proxy for scraping"),
     "dashboard_api_key": ("", "Dashboard password — changeable from dashboard"),
+    "resume_download_name": ("", "Static file name for downloaded résumés, without extension. Empty = {Name}_{Type}_Resume_{number}"),
     "default_resume_id": ("", "Default base Resume ID used for scoring when no company-level Resumes are configured"),
     "company_exclude_global": (json.dumps([]), "Global company ignore list — applies to all searches"),
     "title_exclude_global": (json.dumps([]), "Global title exclude keywords — applies to all searches and companies"),

@@ -1465,9 +1465,13 @@ async def export_pdf(resume_id: str, template: Optional[str] = None, format: Opt
 
 
 def _resume_download_name(db: Session, resume: "Resume") -> str:
-    """A download's filename without the extension, shared by /pdf and /docx:
-    {Name}_{Type}_Resume_{number}. Name is the candidate's header name, Type the base
-    résumé's name, number the linked job's short_id (left out when there is none)."""
+    """A download's filename without the extension, shared by /pdf and /docx: the static
+    `resume_download_name` setting when it is set, else {Name}_{Type}_Resume_{number}.
+    Name is the candidate's header name, Type the base résumé's name, number the linked
+    job's short_id (left out when there is none)."""
+    static_name = (get_setting(db, "resume_download_name") or "").strip()
+    if static_name:
+        return re.sub(r'["\\\x00-\x1f\x7f]', "", static_name)
     header_name = (_header_name(resume.json_data) or "Resume").replace(" ", "")
     base_name = (resume.name.split(" → ")[0] if " → " in (resume.name or "") else resume.name) or "Resume"
     base_name = base_name.replace(" ", "")

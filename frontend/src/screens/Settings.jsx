@@ -603,6 +603,7 @@ export default function Settings() {
         B('Max parallel tailors', 'Tailoring and cover-letter generation share this limit.', 'tailoring_max_concurrent', { mono: true, int: true, w: '135px' }),
         SEL('Auto-score after tailoring', 'Scores a tailored résumé as soon as tailoring finishes.', 'tailor_auto_quick_score',
           [['off', "Off — don't score after tailoring"], ['light', 'Light — score only'], ['full', 'Full — score + keywords + report']], { w: '260px', dflt: 'light' }),
+        B('Download file name', 'Fixed name for downloaded résumé PDF and Word files, without extension. Empty = Name_Type_Resume_number.', 'resume_download_name', { mono: true, w: '340px', sub: 'e.g. RoeyBenArieh_Resume' }),
       ]],
       ['letters', '', 'Cover letters', '', [
         SEL('Default voice', 'The list comes from the voice presets below.', 'cover_letter_default_voice', voiceOpts, { w: '260px' }),
