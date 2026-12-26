@@ -378,6 +378,10 @@ class Job(AccountScoped, Base):
     seen = Column(Boolean, default=False)
     saved = Column(Boolean, default=False)
     status = Column(String, default="new")  # new | saved | applied | skip | ignored | duplicate
+    # Referral progress is independent of an application. The private details are
+    # never included in the feed response; they are read through the referral endpoint.
+    referral_status = Column(String(32), nullable=True)
+    referral_data = Column(JSON, nullable=True)
     discovered_at = Column(DateTime(timezone=True), default=utcnow)
 
     # Computed in SQL without loading the deferred blob columns; .columns[0] reaches

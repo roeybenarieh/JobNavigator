@@ -283,7 +283,8 @@ def relink(session, job) -> bool:
     follow it to the new original. True when it became a duplicate."""
     from backend.models.db import Job
 
-    if (job.status or "new") != "new" or job.duplicate_of is not None or job.account_id is None:
+    if ((job.status or "new") != "new" or job.duplicate_of is not None
+            or job.account_id is None or job.referral_data is not None):
         return False
     original, elsewhere = find_original(session, job, Batch())
     if original is None:
@@ -309,7 +310,7 @@ def listing_copies(session, job, batch: Batch) -> list:
     proven = _proven(job, untouched)
     if proven and company_template(session, job, batch):
         return []
-    return proven
+    return [o for o in proven if o.referral_data is None]
 
 
 def link_new_jobs(session, flush_context=None, instances=None) -> None:

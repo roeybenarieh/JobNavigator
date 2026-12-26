@@ -25,6 +25,93 @@ logger = logging.getLogger("jobnavigator.jobs")
 
 router = APIRouter(prefix="/jobs", tags=["jobs"])
 
+REFERRAL_STATUSES = {
+    "not_started", "contacting", "waiting", "link_received",
+    "employee_submitted", "not_pursuing",
+}
+
+
+def _referral_url(value):
+    """Validate without normalizing the supplied link or its tracking parameters."""
+    from urllib.parse import urlsplit
+    if value is None or value == "":
+        return None
+    if not isinstance(value, str) or len(value) > 4096 or value != value.strip():
+        raise HTTPException(status_code=422, detail="Invalid referral URL")
+    try:
+        parts = urlsplit(value)
+        if (parts.scheme not in ("https", "http") or not parts.hostname
+                or parts.username is not None or parts.password is not None
+                or any(ord(c) < 32 or ord(c) == 127 for c in value)):
+            raise ValueError("invalid URL")
+        _ = parts.port
+    except ValueError:
+        raise HTTPException(status_code=422, detail="Invalid referral URL")
+    return value
+
+
+def _referral_response(job):
+    data = job.referral_data or {}
+    return {
+        "status": job.referral_status or "not_started",
+        "link": data.get("link"),
+        "contacts": data.get("contacts", []),
+        "notes": data.get("notes", ""),
+        "updated_at": data.get("updated_at"),
+    }
+
+
+@router.get("/{job_id}/referral")
+def get_referral(job_id: str, db: Session = Depends(get_db)):
+    job = db.query(Job).filter(Job.id == uuid_filter(job_id, "job_id")).first()
+    if not job:
+        raise HTTPException(status_code=404, detail="Job not found")
+    return _referral_response(job)
+
+
+@router.patch("/{job_id}/referral")
+def update_referral(job_id: str, updates: dict, db: Session = Depends(get_db)):
+    """Update only the supplied referral fields, without changing application status."""
+    from datetime import datetime, timezone
+
+    job = db.query(Job).filter(Job.id == uuid_filter(job_id, "job_id")).first()
+    if not job:
+        raise HTTPException(status_code=404, detail="Job not found")
+    if not updates or set(updates) - {"status", "link", "contacts", "notes"}:
+        raise HTTPException(status_code=422, detail="Invalid referral fields")
+    status = updates.get("status", job.referral_status or "not_started")
+    if not isinstance(status, str) or status not in REFERRAL_STATUSES:
+        raise HTTPException(status_code=422, detail="Invalid referral status")
+    data = dict(job.referral_data or {})
+    if "link" in updates:
+        data["link"] = _referral_url(updates["link"])
+    if "notes" in updates:
+        notes = updates["notes"]
+        if notes is None:
+            notes = ""
+        if not isinstance(notes, str) or len(notes) > 10000:
+            raise HTTPException(status_code=422, detail="Invalid referral notes")
+        data["notes"] = notes
+    if "contacts" in updates:
+        contacts = updates["contacts"]
+        if not isinstance(contacts, list) or len(contacts) > 20:
+            raise HTTPException(status_code=422, detail="Invalid referral contacts")
+        cleaned = []
+        for contact in contacts:
+            if not isinstance(contact, dict) or set(contact) - {"name", "url"}:
+                raise HTTPException(status_code=422, detail="Invalid referral contact")
+            name = contact.get("name", "")
+            if not isinstance(name, str) or len(name) > 200:
+                raise HTTPException(status_code=422, detail="Invalid referral contact name")
+            cleaned.append({"name": name, "url": _referral_url(contact.get("url"))})
+        data["contacts"] = cleaned
+    data["updated_at"] = datetime.now(timezone.utc).isoformat()
+    job.referral_status = status
+    job.referral_data = data
+    db.commit()
+    return _referral_response(job)
+
+
 def _score_resume_names(db, job) -> list[str]:
     """Résumé names an auto-score launch will cover; never fatal to the save itself."""
     try:
@@ -111,6 +198,7 @@ def list_jobs(
     arrangement: Optional[str] = None,
     link_kind: Optional[str] = None,
     open_state: Optional[str] = None,
+    referral_status: Optional[str] = None,
     source: Optional[str] = None,
     saved: Optional[bool] = None,
     title_search: Optional[str] = None,
@@ -155,6 +243,10 @@ def list_jobs(
         q = q.filter(Job.source.in_(vals)) if len(vals) > 1 else q.filter(Job.source == vals[0])
     if saved is not None:
         q = q.filter(Job.saved == saved)
+    if referral_status:
+        if referral_status not in REFERRAL_STATUSES:
+            raise HTTPException(status_code=422, detail="Invalid referral status")
+        q = q.filter(func.coalesce(Job.referral_status, "not_started") == referral_status)
     if title_search:
         q = q.filter(Job.title.ilike(f"%{title_search}%"))
     if min_salary is not None:
@@ -1431,6 +1523,7 @@ def _job_to_dict(j: Job, tailored_resume_id=None, in_flight: list[str] | None = 
         "seen": j.seen,
         "saved": j.saved,
         "status": j.status,
+        "referral_status": j.referral_status or "not_started",
         "discovered_at": j.discovered_at.isoformat() if j.discovered_at else None,
         "has_tailored_resume": tailored_resume_id is not None,
         "tailored_resume_id": str(tailored_resume_id) if tailored_resume_id else None,

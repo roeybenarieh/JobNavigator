@@ -680,6 +680,8 @@ def run_migrations(db):
         "ALTER TABLE jobs ADD COLUMN IF NOT EXISTS cv_score_names JSON",   # 3.1: score keys are résumé ids
         # 3.1: the posting a job is, whatever link spelled it (scraper/_shared/posting_links.py)
         "ALTER TABLE jobs ADD COLUMN IF NOT EXISTS apply_url VARCHAR",
+        "ALTER TABLE jobs ADD COLUMN IF NOT EXISTS referral_status VARCHAR(32)",
+        "ALTER TABLE jobs ADD COLUMN IF NOT EXISTS referral_data JSON",
         "ALTER TABLE jobs ADD COLUMN IF NOT EXISTS posting_key VARCHAR",
         "ALTER TABLE jobs ADD COLUMN IF NOT EXISTS duplicate_of UUID REFERENCES jobs(id) ON DELETE SET NULL",
         "CREATE INDEX IF NOT EXISTS ix_jobs_acct_posting_key ON jobs (account_id, posting_key)",

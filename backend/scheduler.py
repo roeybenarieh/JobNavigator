@@ -613,7 +613,9 @@ async def _job_cleanup_for_account():
 
                 from backend.models.db import Job
                 cutoff = datetime.now(timezone.utc) - timedelta(days=days)
-                old_jobs = db.query(Job).filter(Job.status == "skip", Job.discovered_at < cutoff).all()
+                old_jobs = db.query(Job).filter(
+                    Job.status == "skip", Job.discovered_at < cutoff, Job.referral_data.is_(None),
+                ).all()
                 count = len(old_jobs)
                 for j in old_jobs:
                     db.delete(j)
