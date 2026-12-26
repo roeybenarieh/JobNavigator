@@ -44,6 +44,7 @@ REJECTION_PHRASES = [
     "pursuing other",
     "regret to inform",
     "will not be moving",
+    "won't be moving forward",
     "after careful consideration",
     "competitive pool",
     "decided to go with",
@@ -72,7 +73,7 @@ AUTO_REPLY_PHRASES = [
 
 def classify_email(subject: str, body: str) -> dict:
     """Classify an email response; returns dict with classification and confidence."""
-    combined = f"{subject} {body}".lower()
+    combined = f"{subject} {body}".replace("\u2019", "'").lower()
 
     strong_positive = sum(1 for p in STRONG_POSITIVE_PHRASES if p in combined)
     weak_positive = sum(1 for p in WEAK_POSITIVE_PHRASES if p in combined)
@@ -81,8 +82,9 @@ def classify_email(subject: str, body: str) -> dict:
 
     # Rejection wins over everything except a co-present strong advance (rejections
     # often contain boilerplate like "thank you for your interest").
+    # One explicit rejection phrase is enough to act on; extra phrases add a little confidence.
     if rejection_count > 0 and strong_positive == 0:
-        confidence = min(0.5 + rejection_count * 0.15, 0.95)
+        confidence = min(0.8 + (rejection_count - 1) * 0.05, 0.95)
         return {"classification": "rejection", "confidence": confidence}
 
     # A genuine advance requires a STRONG signal (scheduling / invitation / offer).

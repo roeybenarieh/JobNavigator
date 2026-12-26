@@ -21,6 +21,54 @@ def test_classify_rejection_signal():
     assert result["confidence"] > 0.5
 
 
+def test_single_clear_rejection_phrase_is_acted_on():
+    """One explicit rejection phrase ('regret to inform') meets the auto-act gate on its own."""
+    from backend.email_monitor.response_parser import classify_email
+    result = classify_email(
+        subject="Roey, thanks for your interest in Mobileye",
+        body="After reviewing, we regret to inform you that we are not moving forward with your profile.",
+    )
+    assert result["classification"] == "rejection"
+    assert result["confidence"] >= 0.8
+
+
+def test_rejection_with_curly_apostrophe_is_recognized():
+    """Gmail bodies often use ’ instead of ' — 'won’t be moving forward' is still a rejection."""
+    from backend.email_monitor.response_parser import classify_email
+    result = classify_email(
+        subject="Roey, thanks for your interest in Mobileye",
+        body="Thank you for applying. We won\u2019t be moving forward with your profile for this role.",
+    )
+    assert result["classification"] == "rejection"
+    assert result["confidence"] >= 0.8
+
+
+def test_auto_reject_phrases_meet_auto_act_gate():
+    """These exact wordings must auto-reject (≥0.8, no LLM needed)."""
+    from backend.email_monitor.response_parser import classify_email
+    for body in (
+        "After review, we regret to inform you that we will not proceed with your candidacy.",
+        "We appreciate your time. We won\u2019t be moving forward with your profile for this role.",
+        "The team has decided to pursue other candidates who better match our needs.",
+    ):
+        result = classify_email(subject="Update on your application", body=body)
+        assert result["classification"] == "rejection", body
+        assert result["confidence"] >= 0.8, body
+
+
+def test_worldquant_style_rejection_is_recognized():
+    from backend.email_monitor.response_parser import classify_email
+    result = classify_email(
+        subject="Important information about your application to WorldQuant",
+        body=(
+            "Thank you for applying to our Senior Python Software Engineer opening. We reviewed your resume and "
+            "while impressive, the team has decided to pursue other candidates who appear to match our needs more closely."
+        ),
+    )
+    assert result["classification"] == "rejection"
+    assert result["confidence"] >= 0.8
+
+
 def test_classify_auto_reply():
     from backend.email_monitor.response_parser import classify_email
     result = classify_email(

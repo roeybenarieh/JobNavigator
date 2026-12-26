@@ -202,7 +202,7 @@ DEFAULT_SETTINGS = {
     "email_gmail_query_subjects": (json.dumps([
         "application", "thank you for applying", "thanks for applying",
         "application received", "application submitted", "your application",
-        "interview", "assessment", "coding challenge", "take-home",
+        "thanks for your interest", "interview", "assessment", "coding challenge", "take-home",
         "availability", "offer", "offer letter", "referral", "recruiter",
         "hiring team", "regret to inform", "not moving forward", "not selected",
         "application unsuccessful", "moving forward with other candidates",
@@ -213,7 +213,7 @@ DEFAULT_SETTINGS = {
         "careers@", "jobs@", "recruiting@", "talent@",
         "no-reply@greenhouse.io", "no-reply@us.greenhouse-mail.io",
         "no-reply@ashbyhq.com", "notification@smartrecruiters.com",
-        "@smartrecruiters.com", "@workablemail.com", "@hire.lever.co",
+        "@smartrecruiters.com", "@workablemail.com", "@hire.lever.co", "@hire.eu.lever.co",
         "@myworkday.com", "@workdaymail.com", "@greenhouse.io", "@ashbyhq.com"
     ]), "Sender patterns for Gmail search query"),
     "email_gmail_query_exclusions": (json.dumps([
