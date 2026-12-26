@@ -79,6 +79,39 @@ async def test_backend_and_runner_roundtrip_preserves_login_scope(wire, monkeypa
     assert seen[-1][1] == b"score\n\nresume"
 
 
+@pytest.mark.parametrize("reason", [
+    "Not logged in \xc2\xb7 Please run /login",
+    "Failed to authenticate. API Error: 401 OAuth access token is invalid.",
+])
+@pytest.mark.asyncio
+async def test_claude_code_names_a_rejected_token_instead_of_an_empty_error(monkeypatch, reason):
+    # `claude -p --output-format json` exits 1 with the reason in stdout's JSON and nothing on stderr.
+    async def rejected(cmd, stdin, env=None, **kwargs):
+        return 1, ('{"is_error": true, "terminal_reason": "api_error", "result": "%s"}' % reason).encode("latin-1"), b""
+
+    monkeypatch.setattr(runtime, "_run_cli", rejected)
+    with pytest.raises(NonRetryableLLMError, match="rejected its token.*Settings > Models"):
+        await runtime._call_claude_code("resume", "score", "test", 100)
+
+
+@pytest.mark.asyncio
+async def test_claude_code_failure_without_a_login_problem_stays_retryable(monkeypatch):
+    async def failing(cmd, stdin, env=None, **kwargs):
+        return 1, b'{"is_error": true, "result": "Overloaded"}', b""
+
+    monkeypatch.setattr(runtime, "_run_cli", failing)
+    with pytest.raises(RuntimeError, match=r"rc=1\): Overloaded") as raised:
+        await runtime._call_claude_code("resume", "score", "test", 100)
+    assert not isinstance(raised.value, NonRetryableLLMError)
+
+    async def silent(cmd, stdin, env=None, **kwargs):
+        return 1, b"not json", b"boom"
+
+    monkeypatch.setattr(runtime, "_run_cli", silent)
+    with pytest.raises(RuntimeError, match=r"rc=1\): boom"):
+        await runtime._call_claude_code("resume", "score", "test", 100)
+
+
 @pytest.mark.parametrize("error, expected", [
     (NonRetryableLLMError("quota exhausted"), NonRetryableLLMError),
     (CLITimeoutError("deadline", b"private partial output"), CLITimeoutError),

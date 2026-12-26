@@ -28,6 +28,19 @@ def _claude_code_token():
     return _execution_token.get()
 
 
+_CLAUDE_LOGIN_RE = re.compile(
+    r"not logged in|/login|failed to authenticate|\b401\b|token is (invalid|expired|revoked)|invalid (api key|token)", re.I)
+
+
+def _claude_reported_error(stdout: bytes) -> str:
+    import json as _json
+    try:
+        data = _json.loads(stdout.decode(errors="replace"))
+    except ValueError:
+        return ""
+    return str(data.get("result") or "").strip() if isinstance(data, dict) else ""
+
+
 async def _call_claude_code(prompt: str, system: str, model: str, max_tokens: int, effort: str = "") -> dict:
     """Call Claude via claude CLI subprocess. Returns {text, usage}. Caching not supported."""
     import os
@@ -60,7 +73,12 @@ async def _call_claude_code(prompt: str, system: str, model: str, max_tokens: in
     rc, stdout, stderr = await _run_cli(cmd, full_prompt.encode(), env=env)
 
     if rc != 0:
-        error = stderr.decode(errors="replace").strip()
+        # `claude -p --output-format json` reports a failure as JSON on stdout and leaves stderr empty.
+        error = stderr.decode(errors="replace").strip() or _claude_reported_error(stdout)
+        if _CLAUDE_LOGIN_RE.search(error):
+            raise NonRetryableLLMError(
+                f"Claude Code rejected its token ({error[:200]}): set a valid token in Settings > Models, "
+                "or clear it to use CLAUDE_CODE_OAUTH_TOKEN from .env")
         raise RuntimeError(f"claude-code subprocess failed (rc={rc}): {error}")
 
     raw = stdout.decode().strip()
