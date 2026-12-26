@@ -22,6 +22,7 @@ Too little text (a listing without a description, a short blurb) proves nothing 
 import difflib
 import html
 import re
+import unicodedata
 
 MIN_WORDS = 100
 # Any other word that differs means another role: Apple's "Product Manager, Employee Experience"
@@ -100,12 +101,19 @@ def _place_words(*locations) -> set:
     return out
 
 
+# Section headings a source adds or drops when it formats one posting ("Company Description" on
+# Indeed, "Job Description" and "Qualifications" on LinkedIn, none on the employer's own page).
+_HEADINGS = re.compile(r"\b(?:(?:company|job|position|role) description|qualifications)\b")
+
+
 def role_words(text, *locations) -> list:
     """`text` without what a per-city or re-posted copy of a role changes: dollar amounts,
     numbers of three digits and more (ids, pay, years, dates), known city and state names, and the
-    words of `locations`. Short numbers stay: "4+ years" against "6+ years" is another role."""
+    words of `locations`; and without the generic section headings a source adds
+    (`_HEADINGS`). Short numbers stay: "4+ years" against "6+ years" is another role."""
     drop = _place_words(*locations)
     text = _TAG.sub(" ", html.unescape(str(text or ""))).lower()
+    text = _HEADINGS.sub(" ", text)
     text = _CODES.sub(" ", _STATES.sub(" ", _CITIES.sub(" ", text)))
     return [w for w in words(text)
             if not (w.startswith("$") or (w.isdigit() and (len(w) >= 3 or w == "00")) or w in drop)]
@@ -119,18 +127,69 @@ _TITLE_WORDS = {"sr": "senior", "snr": "senior", "jr": "junior", "mgr": "manager
 _TITLE_CODE = re.compile(r"\b(?:[a-z]+[-_/])?" + _CODES.pattern)
 
 
-def title_key(title) -> str:
+# A board's wrapper around a title ("Job opportunity: Senior Engineer at VAST Data") and the
+# trailing "at <company>" a board may add to it.
+_TITLE_WRAPPER = re.compile(
+    r"^\s*(?:job\s+opportunit(?:y|ies)|open\s+position|job\s+opening|we(?:'|’)?re\s+hiring|hiring)\s*[:\-–—|]\s*",
+    re.IGNORECASE)
+_TITLE_AT = re.compile(r"\s+(?:at|@)\s+([^|]+?)\s*$", re.IGNORECASE)
+
+
+def _text(value) -> str:
+    """Entities and compatibility forms folded first: fullwidth "Ｚｉｌｃｈ" is "Zilch"."""
+    return unicodedata.normalize("NFKC", html.unescape(str(value or "")))
+
+
+def title_key(title, company=None) -> str:
     """A title as the same-role check compares it: case, punctuation, word order, common short
     forms ("Sr", "Mgr", "&") and requisition numbers do not count. Every word in brackets counts:
-    Sierra's "(Spanish speaking)" and "(Brazilian Portuguese speaking)" are two roles."""
-    t = _TITLE_CODE.sub(" ", html.unescape(str(title or "")).lower().replace("&", " and "))
-    return " ".join(sorted(_TITLE_WORDS.get(w, w) for w in re.findall(r"[a-z0-9]+", t)))
+    Sierra's "(Spanish speaking)" and "(Brazilian Portuguese speaking)" are two roles. A board's
+    "Job opportunity:" wrapper, and an "at <company>" that names `company`, are not part of it."""
+    t = _TITLE_WRAPPER.sub("", _text(title))
+    at = _TITLE_AT.search(t)
+    if company and at and company_key(at.group(1)) == company_key(company):
+        t = t[:at.start()]
+    t = _TITLE_CODE.sub(" ", t.lower().replace("&", " and "))
+    return " ".join(sorted(_TITLE_WORDS.get(w, w) for w in re.findall(r"[^\W_]+", t)))
 
 
-def role_hash(company, title) -> str:
-    """The key jobs that may be one role share: the company and `title_key`."""
+# Words that end a company name without naming it: "Check Point", "Check Point Software" and
+# "Check Point Software Technologies" are one employer. Only trailing words are dropped, and a
+# name made only of such words is kept whole.
+_COMPANY_SUFFIXES = frozenset({
+    "inc", "incorporated", "llc", "llp", "ltd", "limited", "corp", "corporation", "co", "company",
+    "plc", "gmbh", "ag", "sa", "bv", "pte", "software", "technologies", "technology", "tech",
+    "systems", "solutions", "group", "holdings", "labs", "israel", "il", "usa", "us", "global",
+    "international"})
+
+
+def company_key(company) -> str:
+    """A company name as the same-role check compares it: case, punctuation, spacing and trailing
+    generic words ("Software", "Technologies", "Ltd", "Inc"...) do not count, so "VAST Data" and
+    "Vastdata" are one employer. Letters of every script count."""
+    kept = re.findall(r"[^\W_]+", _text(company).lower().replace("&", " and "))
+    while len(kept) > 1 and kept[-1] in _COMPANY_SUFFIXES:
+        kept.pop()
+    while len(kept) > 1 and kept[0] == "the":
+        kept.pop(0)
+    return "".join(kept)
+
+
+def role_company(company, url=None) -> str:
+    """The employer a posting belongs to. A row filed under the name of the board it came through
+    ("Comeet") takes the employer from the board's link ("vastdata" in comeet.com/jobs/vastdata/...),
+    the same reading the Log-application form uses."""
+    from backend.api.routes_applications import _company_from_url, _is_ats_brand
+    if company and url and _is_ats_brand(company):
+        return _company_from_url(url) or company
+    return company or ""
+
+
+def role_hash(company, title, url=None) -> str:
+    """The key jobs that may be one role share: the employer (`role_company`, `company_key`) and `title_key`."""
     import hashlib
-    raw = f"{(company or '').strip().lower()}\n{title_key(title)}"
+    employer = role_company(company, url)
+    raw = f"{company_key(employer)}\n{title_key(title, employer)}"
     return hashlib.sha256(raw.encode()).hexdigest()
 
 

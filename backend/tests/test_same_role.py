@@ -2,7 +2,7 @@
 
 The cases are the ones found in 90 days of real postings (see the module docstring)."""
 from backend.scraper._shared.same_role import (
-    MIN_WORDS, is_template, other_words, role_words, same_text)
+    MIN_WORDS, company_key, is_template, other_words, role_hash, role_words, same_text)
 
 BODY = (
     "<p>About the team</p><p>The Payments Platform team builds the services that move money for "
@@ -132,3 +132,32 @@ def test_a_state_code_that_is_a_word_needs_its_comma():
     assert "in" in role_words("We hire in Boston in person")
     assert "in" not in role_words("Boston, IN")
     assert text_places("Offices in Seattle, WA and Irvine.") == {"seattle", "irvine"}
+
+
+def test_one_employer_under_three_spellings_is_one_company():
+    """Check Point's SmartRecruiters posting reached the feed as three names, one per source."""
+    names = ("Check Point", "Check Point Software", "Check Point Software Technologies", "CHECK POINT Ltd.")
+    assert len({company_key(n) for n in names}) == 1
+    assert len({role_hash(n, "Senior Backend Engineer") for n in names}) == 1
+
+
+def test_other_companies_and_bare_suffixes_stay_apart():
+    assert company_key("Check Point") != company_key("Check Marx")
+    assert company_key("Wix.com Ltd") == company_key("Wix.com")
+    assert company_key("Software") == "software", "a name made only of generic words is kept"
+    assert company_key("Technologies Ltd") == "technologies"
+    assert company_key("The Trade Desk") == company_key("Trade Desk")
+    assert role_hash("Check Point", "Senior Backend Engineer") != role_hash("Check Point", "Senior Frontend Engineer")
+
+
+def test_a_source_adding_section_headings_is_not_another_role():
+    """Indeed adds "Company Description", LinkedIn "Job Description"; the employer's page has neither."""
+    indeed = "<h3>Company Description</h3>" + BODY.replace("<ul>", "<h3>Qualifications</h3><ul>")
+    employer = BODY
+    assert same_text(indeed, employer)
+    assert same_text(BODY.replace("<p>About the team</p>", "<p>Job Description</p><p>About the team</p>"), employer)
+
+
+def test_a_heading_does_not_hide_a_real_difference():
+    indeed = "<h3>Company Description</h3>" + BODY
+    assert not same_text(indeed, BODY.replace("5+ years", "8+ years"))

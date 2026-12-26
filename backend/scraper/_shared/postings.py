@@ -33,7 +33,12 @@ logger = logging.getLogger("jobnavigator.postings")
 # 9: ...a new place only when neither location names a city.
 # 10: jobs.uber.com keys as uber.com (Uber kept its ids); a job with no place is never elsewhere.
 # 11: identify Comeet postings so existing cross-source copies can be linked.
-READER_VERSION = 11
+# 12: company names compare without trailing generic words (same_role.company_key, in role_hash),
+#     and source section headings do not count as text.
+# 13: company names keep letters of every script and compare without spacing; a board's "Job
+#     opportunity:" wrapper and a trailing "at <company>" are not part of the title; a board row
+#     filed under the board's own name takes the employer from its link (same_role.role_hash/url).
+READER_VERSION = 13
 
 _UUID = r"[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}"
 

@@ -697,3 +697,50 @@ def test_an_office_list_in_the_text_does_not_overrule_the_location(test_db):
                  title="Staff PM", location="Mountain View, CA", city=("Mountain View", "CA"),
                  description=_city_text("Ottawa"))
     assert again.status == "ignored" and again.duplicate_of == skipped.id and again.same_role_as is None
+
+
+SR = "https://jobs.smartrecruiters.com/CheckPointSoftwareTechnologies2/"
+
+
+def _check_point(test_db, order):
+    """One SmartRecruiters posting as three sources store it: a different company spelling, id and
+    link each, and the section headings each source adds to the text."""
+    rows = {
+        "indeed": ("https://il.indeed.com/viewjob?jk=979e11dfb414c539", dict(
+            company="Check Point Software Technologies", source="jobspy_indeed",
+            apply_url=SR + "744000165763814-senior-backend-engineer",
+            description="<h3>Company Description</h3>" + BODY, days_old=2)),
+        "linkedin": ("https://www.linkedin.com/jobs/view/4499279026?trk=x", dict(
+            company="Check Point Software", source="jobspy_linkedin",
+            apply_url=SR + "744000165762379-senior-backend-engineer?trid=2d92f286",
+            description="<h3>Job Description</h3>" + BODY, days_old=1)),
+        "direct": (SR + "744000166163419", dict(
+            company="Check Point", source="direct", description=BODY)),
+    }
+    return {k: _job(test_db, rows[k][0], title="Senior Backend Engineer", **rows[k][1]) for k in order}
+
+
+def test_the_employer_page_stays_visible_whatever_arrives_first(test_db):
+    jobs = _check_point(test_db, ("direct", "indeed", "linkedin"))
+    for j in jobs.values():
+        test_db.refresh(j)
+    assert jobs["direct"].status == "new" and jobs["direct"].duplicate_of is None
+    assert jobs["indeed"].duplicate_of == jobs["direct"].id
+    assert jobs["linkedin"].duplicate_of == jobs["direct"].id
+
+
+def test_two_board_rows_of_one_employer_posting_still_link(test_db):
+    """A LinkedIn row names the employer through its apply link: it is still only a listing."""
+    jobs = _check_point(test_db, ("indeed", "linkedin"))
+    test_db.refresh(jobs["linkedin"])
+    assert jobs["indeed"].status == "new"
+    assert jobs["linkedin"].status == "ignored" and jobs["linkedin"].duplicate_of == jobs["indeed"].id
+
+
+def test_one_company_two_roles_with_one_title_stay_two_jobs(test_db):
+    _job(test_db, SR + "744000166163419", company="Check Point", title="Senior Backend Engineer",
+         source="direct", description=BODY)
+    other = _job(test_db, "https://www.linkedin.com/jobs/view/4499279026", company="Check Point Software",
+                 title="Senior Backend Engineer", source="jobspy_linkedin",
+                 description=BODY.replace("card issuing", "merchant onboarding"))
+    assert other.status == "new" and other.duplicate_of is None
