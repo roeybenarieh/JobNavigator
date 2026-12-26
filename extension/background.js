@@ -1,6 +1,8 @@
 // Background service worker for JobNavigator Chrome Extension
 // Handles context menu and background operations
 
+importScripts('lib/ats_cookies.js'); // JN_ATS: the cookie rules for the Clear ATS cookies option
+
 // The Job Feed previews postings in an iframe, which most career sites refuse
 // (X-Frame-Options / CSP frame-ancestors). These rules lift that for frames the
 // dashboard itself opens and nothing else: sub_frame only, and only when the
@@ -93,6 +95,42 @@ chrome.storage.onChanged.addListener((changes, area) => {
 
 // Also run immediately in case service worker restarts
 setupFrameRules();
+
+// --- Clear ATS cookies (before a job opens) ---
+
+// Removes the cookies JN_ATS.cookiePlan names for this job. The plan is skipped while a tab on the same
+// site is open: that tab may be partway through an application, and its cookies keep it signed in.
+async function clearAtsCookies(urlText, tracking) {
+  const plan = JN_ATS.cookiePlan(urlText, tracking);
+  if (!plan) return { status: 'not-ats' };
+  const open = await openTabHost(plan.guard);
+  if (open) return { status: 'skipped', host: open };
+  const found = plan.kind === 'vendor'
+    ? (await Promise.all(plan.domains.map((domain) => chrome.cookies.getAll({ domain })))).flat()
+    : (await chrome.cookies.getAll({ url: plan.url })).filter((cookie) => plan.pattern.test(cookie.name));
+  const seen = new Set();
+  let removed = 0;
+  for (const cookie of found) {
+    const key = [cookie.storeId, cookie.domain, cookie.path, cookie.name].join('|');
+    if (seen.has(key)) continue;
+    seen.add(key);
+    const details = { url: JN_ATS.cookieUrl(cookie), name: cookie.name, storeId: cookie.storeId };
+    if (cookie.partitionKey) details.partitionKey = cookie.partitionKey;
+    if (await chrome.cookies.remove(details)) removed += 1;
+  }
+  return { status: 'cleared', host: plan.host, removed };
+}
+
+// The host of an open tab on one of `hosts` (or a subdomain of one), or null.
+async function openTabHost(hosts) {
+  const tabs = await chrome.tabs.query({});
+  for (const tab of tabs) {
+    let host = '';
+    try { host = new URL(tab.url || '').hostname.toLowerCase(); } catch (_) { /* no URL */ }
+    if (host && hosts.some((d) => host === d || host.endsWith('.' + d))) return host;
+  }
+  return null;
+}
 
 // --- LinkedIn Capture ---
 
@@ -283,6 +321,22 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
       }
     });
 
+    return true; // Async response
+  }
+
+  // The dashboard asks, before it opens a job, for that job's applicant-system cookies to be cleared
+  // (content_ats.js). Only the dashboard's own page, and only while the option is on.
+  if (msg.type === 'ats_clear_cookies') {
+    if (!sender.tab || !sender.url) { sendResponse({ status: 'denied' }); return; }
+    chrome.storage.sync.get(['serverUrl', 'atsCookieClear'], (settings) => {
+      let page = '';
+      try { page = new URL(sender.url).hostname.toLowerCase(); } catch (_) { /* unreadable sender */ }
+      if (settings.atsCookieClear !== true || page !== dashboardHost(settings.serverUrl)) {
+        sendResponse({ status: 'denied' });
+        return;
+      }
+      clearAtsCookies(msg.url, msg.tracking).then(sendResponse, (e) => sendResponse({ status: 'error', error: String((e && e.message) || e) }));
+    });
     return true; // Async response
   }
 

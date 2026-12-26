@@ -5,11 +5,13 @@ import { useToasts, ToastStack } from '../Toast'
 import ConfirmDialog from '../ConfirmDialog'
 import { useEscape, useSettled, useSingleOpen, useWarm, NBSP, DASH } from '../hooks'
 import { LINK_KINDS, closedTag, linkKindParam, linkTag, openLink } from '../linkKinds'
+import { atsCookiesOn, atsToast, clearAtsCookies, openPosting, openPostingFromClick } from '../atsEntry'
 import { isShortcut, track } from '../telemetry'
 import { Button, Card, Check as UICheck, CheckGlyph, CopyGlyph, CrossGlyph, Dot, FooterRow, GlyphBadge, HeaderRow, Heading, Helper, IconButton, Input, kb, Label, Link, Menu, MenuItem, Meter, ModalPanel, NavLink, PageTitle, Pill, Row, Rule, ScoreRing, SearchInput, SectionHead, Segmented, Spinner, TableHead, TableRow, Tag, ZOOM_MAX, ZOOM_MIN, ZoomFloater } from '../ui'
 import { ANALYZE, NO_BASES_HINT, SCORE_RESUME, TAILOR, activityText, noScoreSource,feedActivity, flightDetail, flightTypes, ghostTabs, tabBusy, tabBusyHint, tailorMarkTitle } from './feedActivity'
 import { PICK_KEY, clickMods, clickSelection } from './rowSelect'
 import { useApifyBoards, apifySourceLabel } from '../apifyBoards'
+import LinkRouteDialog from '../LinkRouteDialog'
 
 const FILTERS_KEY = 'v2_feed_filters'
 const SORT_KEY = 'v2_feed_sort'
@@ -229,6 +231,10 @@ export default function V2JobFeed() {
   // frameLoadId: its frame is still loading (cover up). frameDeadId: it never fired load within FRAME_LOAD_MS, so falls through to the blocked panel.
   const [frameLoadId, setFrameLoadId] = useState(null)
   const [frameDeadId, setFrameDeadId] = useState(null)
+  // the live posting waits for the extension to clear its applicant system's cookies (atsEntry.js)
+  const [atsReadyUrl, setAtsReadyUrl] = useState(null)
+  // the same value for the handlers: they run later than the render that set it, so they read the ref
+  const atsReadyRef = useRef(null)
   const frameDoneRef = useRef(false)                    // did the mounted frame settle (load or error)?
   const frameCache = useRef(loadFrameCache())
   // what to show the moment a job is selected: the fallback panel only for a host
@@ -263,6 +269,7 @@ export default function V2JobFeed() {
   const [resumes, setResumes] = useState([])
   const [resumesLoaded, setResumesLoaded] = useState(false)   // V-05: the base list answered
   const [stats, setStats] = useState({ arrived_today: 0, unscored: 0 })
+  const [linkPick, setLinkPick] = useState(null)     // a job whose link the candidate chooses (LinkRouteDialog)
   const [picker, setPicker] = useState(null)      // {mode, jobs:[...]} — opens the Create-copy modal
   const [cvMode, setCvMode] = useState('tailor')  // 'tailor' | 'copy' method toggle
   const [cvBase, setCvBase] = useState(null)      // selected base résumé id (or 'persona')
@@ -772,8 +779,8 @@ export default function V2JobFeed() {
   // key with preventDefault() even when it closes nothing, and the global Welcome /
   // sign-in overlays above the shell then never see it (R4-E2E-01).
   // No INPUT guard here, so Escape still works from inside a filter menu's search box.
-  const escOpen = menu != null || rowMenu != null || headMenu || shortcutsOpen || picker != null || rescoreJob != null
-  useEscape(() => { setMenu(null); setRowMenu(null); setHeadMenu(false); setShortcutsOpen(false); setPicker(null); setRescoreJob(null) }, !confirm && escOpen)
+  const escOpen = menu != null || rowMenu != null || headMenu || shortcutsOpen || picker != null || rescoreJob != null || linkPick != null
+  useEscape(() => { setMenu(null); setRowMenu(null); setHeadMenu(false); setShortcutsOpen(false); setPicker(null); setRescoreJob(null); setLinkPick(null) }, !confirm && escOpen)
 
   // keyboard
   useEffect(() => {
@@ -791,7 +798,7 @@ export default function V2JobFeed() {
         case 's': if (job) { const nextStatus = job.saved ? 'new' : 'saved'; saveJob(job); if (!leavesView(nextStatus)) focusAt(Math.min(idx + 1, list.length - 1)) } break
         case 'x': if (job) { skipJob(job); if (!leavesView('skip')) focusAt(Math.min(idx + 1, list.length - 1)) } break
         case 'a': if (job) applyJob(job); break
-        case 'e': case 'o': if (openLink(job)) { opened(job); window.open(openLink(job), '_blank', 'noopener,noreferrer') } break
+        case 'e': case 'o': if (openLink(job)) { opened(job); openPosting(openLink(job), { tracking: job.link_tracking, toast: pushToast, cleared: atsReadyRef.current === openLink(job) }) } break
         case 'r': if (job) openRescore(job); break
         case 't': if (job) setPicker({ mode: 'tailor', jobs: [job] }); break   // the ⋯ menus hint t
         case 'c': if (job) navigate(`/cover-letters?job=${job.id}`); break   // and c
@@ -833,11 +840,35 @@ export default function V2JobFeed() {
     }).catch(() => { /* unknown — leave the optimistic frame up */ })
   }, [detail, viewCached, extActive])
 
+  // Before a selected posting loads, the extension clears its applicant system's cookies, once per
+  // posting (atsEntry.js). The live frame waits for atsReadyUrl; a cached snapshot never needs it.
+  useEffect(() => {
+    const url = openLink(detail)
+    if (!url || viewCached || !atsCookiesOn() || atsReadyUrl === url) return
+    let live = true
+    // Opening an inline preview happens before the user can choose a route.
+    // A saved tracking code may be an opaque referral, so don't clear its
+    // cookies merely by selecting the job.
+    const possibleReferral = detail.link_referral || (detail.link_options || [])
+      .some((option) => option.key === 'saved' && option.url !== url)
+    clearAtsCookies(url, detail.link_tracking, { referral: possibleReferral }).then((answer) => {
+      if (!live) return
+      atsReadyRef.current = url
+      setAtsReadyUrl(url)
+      const notice = atsToast(answer, url)
+      if (notice) pushToast(notice)
+    })
+    return () => { live = false }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [detail?.id, viewCached, atsReadyUrl])
+
   // The src the live posting frame gets. Any route away from it (cached snapshot, confirmed block,
   // a load that never arrived) makes it null, and the pane renders the cached or fallback branch.
   const cachedAvail = __DEMO__ ? !!detail : !!(detail && detail.status === 'applied' && detail.has_cached_page)
   const frameJobId = detail?.id || null
-  const frameSrc = (openLink(detail) && !(viewCached && cachedAvail) && (extActive || frameOk !== false) && frameDeadId !== detail.id) ? openLink(detail) : null
+  // the live frame waits until the extension has cleared this applicant system's cookies (atsEntry.js)
+  const atsReady = !atsCookiesOn() || atsReadyUrl === openLink(detail)
+  const frameSrc = (openLink(detail) && !(viewCached && cachedAvail) && (extActive || frameOk !== false) && frameDeadId !== detail.id && atsReady) ? openLink(detail) : null
   // Cover goes up when a frame mounts/src changes, down on load/error or the safety timeout (closed-over id
   // guards a stale timer). Layout effect so the cover paints with the frame's first frame, not one paint late.
   useLayoutEffect(() => {
@@ -1408,7 +1439,7 @@ export default function V2JobFeed() {
                         <>
                           <div onClick={() => setRowMenu(null)} style={{ position: 'fixed', inset: 0, zIndex: 59 }} />
                           <Menu ariaLabel="Job actions" style={{ position: 'fixed', left: rowMenu.left, top: rowMenu.top, bottom: rowMenu.bottom, zIndex: 60, width: 228 }}>
-                            {[['Mark applied', 'a', () => applyJob(j)], ['Tailor résumé', 't', () => setPicker({ mode: 'tailor', jobs: [j] })], ['Rescore', 'r', () => openRescore(j)], [__DEMO__ ? 'Open posting ↗ · original may have expired' : 'Open posting ↗', 'e', () => openLink(j) && window.open(openLink(j), '_blank', 'noopener,noreferrer')]].map(([label, key, act]) => (
+                            {[['Mark applied', 'a', () => applyJob(j)], ['Tailor résumé', 't', () => setPicker({ mode: 'tailor', jobs: [j] })], ['Rescore', 'r', () => openRescore(j)], [__DEMO__ ? 'Open posting ↗ · original may have expired' : 'Open posting ↗', 'e', () => openPosting(openLink(j), { tracking: j.link_tracking, toast: pushToast, cleared: atsReadyRef.current === openLink(j) })]].map(([label, key, act]) => (
                               <MenuItem key={label} hint={key} hintMono onClick={() => { setRowMenu(null); act() }}
                                 style={label === 'Tailor résumé' ? { fontWeight: 600 } : undefined}>{label}</MenuItem>
                             ))}
@@ -1470,7 +1501,7 @@ export default function V2JobFeed() {
                           // a copy from this job's own source is the same posting or role under another
                           // link: named by its city when that differs, else "another link"
                           d.also_on?.length > 0 && <span key="also" style={{ whiteSpace: 'nowrap' }}>Also listed:{' '}
-                            {d.also_on.map((a, i) => <React.Fragment key={a.url}>{i ? '; ' : ''}<Link href={a.url} target="_blank" title={a.url} style={{ fontSize: 'inherit', lineHeight: 'inherit' }}>{a.source !== d.source ? srcLabel(a.source, apifyBoards) : (a.location && a.location !== d.location ? a.location : 'another link')}</Link></React.Fragment>)}
+                            {d.also_on.map((a, i) => <React.Fragment key={a.url}>{i ? '; ' : ''}<Link href={a.url} target="_blank" title={a.url} onClick={(e) => openPostingFromClick(e, a.url, { toast: pushToast })} style={{ fontSize: 'inherit', lineHeight: 'inherit' }}>{a.source !== d.source ? srcLabel(a.source, apifyBoards) : (a.location && a.location !== d.location ? a.location : 'another link')}</Link></React.Fragment>)}
                           </span>,
                           // the same role, skipped elsewhere: shown again because this place may fit
                           d.same_role_skipped && <span key="skipped" style={{ whiteSpace: 'nowrap' }}>Skipped in{' '}
@@ -1490,7 +1521,7 @@ export default function V2JobFeed() {
                     {/* the employer's own posting when there is one (linkKinds.js openLink), else the job's link */}
                     {closedTag(d) && <span title={closedTag(d).title} onClick={() => setRecheck((n) => n + 1)} style={{ display: 'inline-flex', alignItems: 'center', gap: 6, color: 'var(--dot-bad)', cursor: 'pointer' }}><Dot tone="bad" />{closedTag(d).text}</span>}
                     {linkTag(d) && <Tag title={linkTag(d).title}>{linkTag(d).text}</Tag>}
-                    {openLink(d) && <Button variant="secondary" size="sm" href={openLink(d)} target="_blank" title={openLink(d)} onClick={() => opened(d)} style={{ height: headOpen ? 36 : 30 }}>Open ↗</Button>}
+                    {openLink(d) && <Button variant="secondary" size="sm" href={openLink(d)} target="_blank" title={openLink(d)} onClick={(e) => { opened(d); openPostingFromClick(e, openLink(d), { tracking: d.link_tracking, toast: pushToast, cleared: atsReadyRef.current === openLink(d) }) }} style={{ height: headOpen ? 36 : 30 }}>Open ↗</Button>}
                     {/* Routed through Button (not hand-drawn) so it reads --btn-shadow/--btn-weight/--btn-primary-bg/-ink
                         and the hover/pressed rules; the style override only restores height/padding/line-height, which track the collapsing header. */}
                     {/* while a tailor runs the button says so and does nothing: `disabled`
@@ -1519,6 +1550,7 @@ export default function V2JobFeed() {
                               ['Rescore', 'r', () => openRescore(d)],
                               ['Cover letter ↗', 'c', () => navigate(`/cover-letters?job=${d.id}`)],
                               ['Copy résumé with tracked links', '', () => setPicker({ mode: 'copy', jobs: [d] })],
+                              ...(openLink(d) ? [['Open link…', '', () => setLinkPick(d)]] : []),
                             ].map(([label, key, act, bold]) => (
                               <MenuItem key={label} hint={key} hintMono onClick={() => { setHeadMenu(false); act() }}
                                 style={bold ? { color: 'var(--text)', fontWeight: 600 } : undefined}>{label}</MenuItem>
@@ -1784,7 +1816,7 @@ export default function V2JobFeed() {
                             blocked by their own framing headers either way (R4-T5-02). */}
                         {/* same wrapper-clips-the-scaled-frame pattern as the cached branch */}
                         <div style={{ flex: 1, minHeight: 0, position: 'relative', overflow: 'hidden' }}>
-                          <iframe key={`${frameJobId}|${frameSrc}`} title="posting" src={frameSrc}
+                          <iframe key={`${frameJobId}|${frameSrc}`} title="posting" src={frameSrc} referrerPolicy="no-referrer"
                             onLoad={() => settleFrame(frameJobId)} onError={() => settleFrame(frameJobId)}
                             sandbox="allow-scripts allow-popups allow-forms allow-same-origin"
                             style={{ position: 'absolute', top: 0, left: 0, border: 'none', background: 'var(--iframe-bg)', ...zoomStyle }} />
@@ -1800,6 +1832,10 @@ export default function V2JobFeed() {
                           </div>
                         )}
                       </div>
+                    ) : openLink(d) && !atsReady ? (
+                      <div style={{ flex: 1, display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 10, color: 'var(--muted)' }}>
+                        <Spinner size={12} /><Helper>{`Clearing ${hostOf(openLink(d)).replace(/^www\./, '')} cookies…`}</Helper>
+                      </div>
                     ) : openLink(d) ? (
                       /* frame-blocked — canonical design panel */
                       <div style={{ flex: '1 0 auto', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '44px 30px', minHeight: 0 }}>
@@ -1812,7 +1848,7 @@ export default function V2JobFeed() {
                             {/* round 9: `Button href` renders the real anchor this
                                 needed, on the primary button's own paint (which is
                                 the --accent / --accent-ink pair it drew by hand) */}
-                            <Button size="sm" href={openLink(d)} target="_blank" style={{ height: 34 }}>Open in new tab ↗{__DEMO__ ? ' · original may have expired' : ''}</Button>
+                            <Button size="sm" href={openLink(d)} target="_blank" onClick={(e) => openPostingFromClick(e, openLink(d), { tracking: d.link_tracking, toast: pushToast, cleared: atsReadyRef.current === openLink(d) })} style={{ height: 34 }}>Open in new tab ↗{__DEMO__ ? ' · original may have expired' : ''}</Button>
                             {/* ui: keep — h34 to match the native anchor it sits beside (which stays inline) */}
                             {dCached && <Button variant="secondary" size="sm" hover="v2-act" onClick={() => setViewCached(true)} style={{ height: 34 }}>View cached snapshot</Button>}
                           </div>
@@ -1892,6 +1928,15 @@ export default function V2JobFeed() {
           </ModalPanel>
         )
       })()}
+
+      {linkPick && (
+        <LinkRouteDialog job={linkPick} onClose={() => setLinkPick(null)} onOpen={(url, options = {}) => {
+          const job = linkPick
+          setLinkPick(null)
+          opened(job)
+          openPosting(url, { tracking: job.link_tracking, toast: pushToast, referral: options.referral || job.link_referral })
+        }} />
+      )}
 
       {/* rescore modal — pick résumés + depth */}
       {rescoreJob && (

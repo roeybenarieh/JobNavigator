@@ -2,6 +2,7 @@ import React, { useState, useEffect, useRef, useCallback, useMemo } from 'react'
 import ClosedMark from '../ClosedMark'
 import { useParams, useNavigate } from 'react-router-dom'
 import { useToasts, ToastStack } from '../Toast'
+import { openPostingFromClick } from '../atsEntry'
 import api from '../api'
 import { track, voiceId } from '../telemetry'
 import { downloadErrorReason, downloadName } from '../download'
@@ -407,7 +408,7 @@ export default function CoverLetterEditor() {
                 <MenuItem icon="☰" onClick={() => { setMenuOpen(false); navigate(`/feed?job=${doc.job_id}`) }}>View job in feed</MenuItem>
               )}
               {doc.job_url && (
-                <MenuItem icon="↗" href={doc.job_url} target="_blank" onClick={() => setMenuOpen(false)}>Open job posting</MenuItem>
+                <MenuItem icon="↗" href={doc.job_url} target="_blank" onClick={(e) => { setMenuOpen(false); openPostingFromClick(e, doc.job_url, { toast: pushToast }) }}>Open job posting</MenuItem>
               )}
               <MenuItem danger icon="✕" onClick={remove}>Delete letter</MenuItem>
             </Menu>

@@ -1961,7 +1961,7 @@ export function Link({ href, target, rel, onClick, title, ariaLabel, children, s
   }
   const cls = cx('v2-hover-accent-text', className)
   if (href) {
-    return <a href={href} target={target} rel={rel || (target === '_blank' ? 'noreferrer' : undefined)} title={title} aria-label={ariaLabel} className={cls} style={st}>{children}</a>
+    return <a href={href} target={target} rel={rel || (target === '_blank' ? 'noreferrer' : undefined)} title={title} aria-label={ariaLabel} onClick={onClick} className={cls} style={st}>{children}</a>
   }
   return <span {...act(onClick, false, 'link')} title={title} aria-label={ariaLabel} className={cls} style={st}>{children}</span>
 }

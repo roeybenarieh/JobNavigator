@@ -120,9 +120,9 @@ function _extractDescFn() {
 const state = {
   screen: 'capture', url: '', host: '', path: '',
   send: 'idle', applied: 'idle', lastError: '', filterReason: '',
-  li: false, af: false, atsMode: 'off', len: 250, captured: 0,
+  li: false, af: false, atsClear: false, atsMode: 'off', len: 250, captured: 0,
   theme: 'system',
-  liInfo: false, afInfo: false, charsOpen: false, urlOpen: false,
+  liInfo: false, afInfo: false, atsInfo: false, charsOpen: false, urlOpen: false,
   serverUrl: 'http://localhost', apiKey: '',
   // MT-18 / QA F1: target account. The signed API token the server issued for it (after its
   // PIN, when it has one) lives in chrome.storage.local with the id the row shows (per
@@ -315,9 +315,11 @@ function render() {
   $('liToggle').dataset.on = String(state.li);
   $('afToggle').dataset.on = String(state.af);
   $('pvToggle').dataset.on = String(state.pv);
+  $('atsToggle').dataset.on = String(state.atsClear);
   $('liInfoCard').classList.toggle('hide', !state.liInfo);
   $('afInfoCard').classList.toggle('hide', !state.afInfo);
   $('pvInfoCard').classList.toggle('hide', !state.pvInfo);
+  $('atsInfoCard').classList.toggle('hide', !state.atsInfo);
 
   // chars
   $('lenChip').textContent = `${state.len} chars`;
@@ -422,10 +424,11 @@ document.addEventListener('DOMContentLoaded', async () => {
   loadAccounts();   // fills the "Saves to" row (settings) when the server has 2+ accounts
 
   // storage-backed feature state
-  const st = await chrome.storage.sync.get(['linkedinCapture', 'autofillEnabled', 'autofillDefaultLength', 'structuredAutofillEnabled', 'structuredAutofillTrigger', 'theme', 'previewUnblock']);
+  const st = await chrome.storage.sync.get(['linkedinCapture', 'autofillEnabled', 'autofillDefaultLength', 'structuredAutofillEnabled', 'structuredAutofillTrigger', 'theme', 'previewUnblock', 'atsCookieClear']);
   state.li = !!st.linkedinCapture;
   state.af = !!st.autofillEnabled;
   state.pv = st.previewUnblock !== false;   // on until switched off
+  state.atsClear = st.atsCookieClear === true;
   state.len = Number(st.autofillDefaultLength) > 0 ? Number(st.autofillDefaultLength) : 250;
   state.atsMode = !st.structuredAutofillEnabled ? 'off' : (st.structuredAutofillTrigger === 'auto' ? 'auto' : 'click');
   state.theme = ['light', 'dark', 'system'].includes(st.theme) ? st.theme : 'system';
@@ -488,6 +491,9 @@ document.addEventListener('DOMContentLoaded', async () => {
   // footer: posting preview (frame header rules live in background.js and follow this key)
   $('pvToggle').onclick = () => { state.pv = !state.pv; chrome.storage.sync.set({ previewUnblock: state.pv }); render(); };
   $('pvInfo').onclick = () => { state.pvInfo = !state.pvInfo; render(); };
+  // footer: clear ATS cookies before a job opens (background.js and content_ats.js read this key)
+  $('atsToggle').onclick = () => { state.atsClear = !state.atsClear; chrome.storage.sync.set({ atsCookieClear: state.atsClear }); render(); };
+  $('atsInfo').onclick = () => { state.atsInfo = !state.atsInfo; render(); };
   $('lenChip').onclick = () => { state.charsOpen = !state.charsOpen; render(); };
   document.querySelectorAll('.preset').forEach(p => p.onclick = () => {
     state.len = Number(p.dataset.len); $('lenCustom').value = String(state.len);

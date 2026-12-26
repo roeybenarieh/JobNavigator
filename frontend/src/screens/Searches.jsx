@@ -3,6 +3,7 @@ import { useNavigate } from 'react-router-dom'
 import api from '../api'
 import { track } from '../telemetry'
 import { useToasts, ToastStack } from '../Toast'
+import { openPostingFromClick } from '../atsEntry'
 import ConfirmDialog from '../ConfirmDialog'
 import CopyFrom from '../CopyFrom'
 import { useSettled, useWarm, NBSP, DASH } from '../hooks'
@@ -955,7 +956,7 @@ export default function Searches() {
         )}
       </div>
 
-      {test && <TestModal test={test} tab={testTab} setTab={setTestTab} onClose={() => { setTest(null); writeTestRec(null) }} />}
+      {test && <TestModal test={test} tab={testTab} setTab={setTestTab} onClose={() => { setTest(null); writeTestRec(null) }} pushToast={pushToast} />}
       {confirm && <ConfirmDialog {...confirm} onCancel={() => setConfirm(null)} />}
       <ToastStack toasts={toasts} onClose={dismissToast} />
     </div>
@@ -963,7 +964,7 @@ export default function Searches() {
 }
 
 // ── test-run modal ───────────────────────────────────────────────────────────
-function TestModal({ test, tab, setTab, onClose }) {
+function TestModal({ test, tab, setTab, onClose, pushToast }) {
   const apifyBoards = useApifyBoards()
   const d = test.data || {}
   const jobs = d.jobs || []
@@ -1107,7 +1108,7 @@ function TestModal({ test, tab, setTab, onClose }) {
                         instead of only in the OUT chip's hover tooltip. */}
                     <span style={{ flex: 2, minWidth: 0, display: 'flex', flexDirection: 'column', gap: 1, paddingRight: 8 }}>
                       {j.url
-                        ? <a href={j.url} target="_blank" rel="noopener noreferrer" title={j.title} style={{ minWidth: 0, fontSize: 12, lineHeight: '17px', color: ok ? 'var(--text)' : 'var(--muted)', textDecoration: ok ? 'none' : 'line-through', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{j.title}</a>
+                        ? <a href={j.url} target="_blank" rel="noopener noreferrer" title={j.title} onClick={(e) => openPostingFromClick(e, j.url, { toast: pushToast })} style={{ minWidth: 0, fontSize: 12, lineHeight: '17px', color: ok ? 'var(--text)' : 'var(--muted)', textDecoration: ok ? 'none' : 'line-through', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{j.title}</a>
                         : <span title={j.title} style={{ minWidth: 0, fontSize: 12, lineHeight: '17px', color: ok ? 'var(--text-2)' : 'var(--muted)', textDecoration: ok ? 'none' : 'line-through', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', cursor: 'default' }}>{j.title}</span>}
                       {j.reason && <Helper title={j.reason} style={{ minWidth: 0, color: ok ? 'var(--muted)' : 'var(--bad)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{j.reason}</Helper>}
                       {/* A kept row the body scan couldn't run on isn't a promise — say which

@@ -121,6 +121,8 @@ From a row you can:
 
 One posting is one job, however many sites list it: a copy (the same posting under another link, the same role in another city, or a repost) is listed on the original's row under **Also listed** and kept out of the feed; Settings › Copies of a posting can send any kind to New instead. **Open** and the preview use the employer's own posting whenever one is known; the **Link** filter (Direct, Board link; Easy Apply counts as Direct) shows which jobs have one, and a mock LinkedIn account (step 8) finds it for LinkedIn listings. A job's posting is checked when you open it: a closed one gets a red dot on its card and **Closed posting** in its panel, and the **Posting** filter (Open / Closed) appears once one is found.
 
+A link with an identifiable referral marker (Comeet's `coref`, `referral` or `referrer`, or a source tag whose value says referral) opens as saved and keeps its cookies. Other referral codes may be opaque and cannot reliably be identified. From the job's **⋯** menu, **Open link…** lists the saved, cleaned and employer links; it also lets you paste a referral link to open it unchanged with cookies preserved. A choice that may lose an identifiable referral asks first. No route guarantees the employer's eventual source attribution.
+
 The posting preview is an iframe. Sites that refuse framing stay blank unless the extension is installed (see below); **Open** always works.
 
 ## 6. Applications
@@ -143,6 +145,7 @@ It gives you:
 - **Save any job**: from any page, one click sends title, company, URL and the description to the Extension search.
 - **LinkedIn capture**: while you browse `linkedin.com/jobs/collections/*` it collects job ids and imports them with full details through the mock account's session (Settings › LinkedIn, step 8); do not use your real account as the mock.
 - **Autofill**: on ATS application forms it fills fields from your Persona and drafts answers to free-text questions with the LLM (toggle in the popup).
+- **Clear ATS cookies** (off by default, toggle in the popup): before a posting opens from the dashboard, clears the cookies of its applicant system, and on a company site that embeds Comeet, Comeet's referral cookies, so the company cannot read an earlier visit's source. A job that came with a referral keeps its cookies, and the dashboard says so. It signs you out of that system, and it is skipped while a tab on that site is open. This version adds the Cookies permission: after `git pull`, reload the extension and accept the new permission if Chrome asks.
 
 If you change the extension's files later, remove and re-add it; a plain reload does not pick up new URL patterns.
 

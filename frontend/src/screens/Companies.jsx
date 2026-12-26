@@ -3,6 +3,7 @@ import { useNavigate } from 'react-router-dom'
 import api from '../api'
 import { track } from '../telemetry'
 import { useToasts, ToastStack } from '../Toast'
+import { openPostingFromClick } from '../atsEntry'
 // shared dialog also serves résumé and cover-letter deletes, so it lives in its own file.
 import ConfirmDialog from '../ConfirmDialog'
 import CopyFrom from '../CopyFrom'
@@ -599,7 +600,7 @@ export default function Companies() {
       })()}
       {confirm && <ConfirmDialog {...confirm} onCancel={() => setConfirm(null)} />}
       {addOpen && <AddModal onClose={() => setAddOpen(false)} resumes={resumes} personaPopulated={personaPopulated} onCreated={fetchCompanies} pushToast={pushToast} />}
-      {test && <TestModal test={test} onClose={() => setTest(null)} showShots={showShots} setShowShots={setShowShots} />}
+      {test && <TestModal test={test} onClose={() => setTest(null)} showShots={showShots} setShowShots={setShowShots} pushToast={pushToast} />}
       <ToastStack toasts={toasts} onClose={dismissToast} />
     </div>
   )
@@ -900,7 +901,7 @@ function AddModal({ onClose, resumes, personaPopulated, onCreated, pushToast }) 
 }
 
 // ── test scrape modal ─────────────────────────────────────────────────────────
-function TestModal({ test, onClose, showShots, setShowShots }) {
+function TestModal({ test, onClose, showShots, setShowShots, pushToast }) {
   const [limit, setLimit] = useState(TEST_PAGE)
   useEffect(() => { setLimit(TEST_PAGE) }, [test])   // a fresh run starts at page 1
   if (test.error) {
@@ -1004,7 +1005,7 @@ function TestModal({ test, onClose, showShots, setShowShots }) {
                 <span style={{ flex: '0 0 62px' }}><span style={{ fontSize: 9.5, letterSpacing: '.06em', textTransform: 'uppercase', padding: '2px 7px', borderRadius: 'var(--radius-control)', background: st.tagBg, color: st.tagFg }}>{st.tag}</span></span>
                 <span title={st.reason} style={{ flex: '0 0 260px', fontSize: 11, color: st.reasonFg, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', paddingRight: 10 }}>{st.reason}</span>
                 {/* Link takes `rel`, so the ↗ isn't a hand-written anchor; it keeps the row's own 11px glyph size */}
-                <span style={{ flex: '0 0 40px', textAlign: 'right' }}><Link href={j.url} target="_blank" rel="noopener noreferrer" style={{ fontSize: 11, fontWeight: 400, lineHeight: 'inherit' }}>↗</Link></span>
+                <span style={{ flex: '0 0 40px', textAlign: 'right' }}><Link href={j.url} target="_blank" rel="noopener noreferrer" onClick={(e) => openPostingFromClick(e, j.url, { toast: pushToast })} style={{ fontSize: 11, fontWeight: 400, lineHeight: 'inherit' }}>↗</Link></span>
               </TableRow>
             )
           })}

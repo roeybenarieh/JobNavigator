@@ -4,6 +4,7 @@ import api from '../api'
 import { track } from '../telemetry'
 import { useFlushBeforeSwitch } from '../accounts'
 import { useToasts, ToastStack } from '../Toast'
+import { openPostingFromClick } from '../atsEntry'
 import ConfirmDialog from '../ConfirmDialog'
 import { useEscape, useSettled, NBSP, DASH } from '../hooks'
 import { Button, Card, Check, CopyGlyph, DashedAdd, Dot, FooterRow, GlyphBadge, Heading, HeaderRow, Helper, IconButton, Input, Label, Link, Menu, MenuItem, ModalPanel, Mono, PageTitle, Pill, Row, SectionHead, Segmented, Spinner, Textarea } from '../ui'
@@ -619,7 +620,7 @@ export default function Applications() {
         {/* detail */}
         {d ? <Detail d={d} history={history} menuOpen={menuOpen} setMenuOpen={setMenuOpen}
           onStage={(s) => stageWithUndo(d, s)} onNotes={(v, now) => saveNotes(d.id, v, now)}
-          onDelete={() => remove(d)} navigate={navigate}
+          onDelete={() => remove(d)} navigate={navigate} pushToast={pushToast}
           intForm={intForm} setIntForm={setIntForm} intWhat={intWhat} setIntWhat={setIntWhat}
           intWhen={intWhen} setIntWhen={setIntWhen} intWhere={intWhere} setIntWhere={setIntWhere}
           intPrep={intPrep} setIntPrep={setIntPrep} intBusy={intBusy}
@@ -682,7 +683,7 @@ function Detail({ d, history, menuOpen, setMenuOpen, onStage, onNotes, onDelete,
                   // interview editor state lives in the parent (its Escape handler clears it); Detail is a
                   // separate closure, so each of these arrives as a prop, like canAddInterview.
                   editIv, setEditIv, ivDraft, setIvDraft, openIvEdit, saveInterview,
-                  addInterview, canAddInterview, delInterview, toggleInterview, openPrep }) {
+                  addInterview, canAddInterview, delInterview, toggleInterview, openPrep, pushToast }) {
   const meta = [fmtSalary(d.salary_min, d.salary_max), d.location].filter(Boolean).join(' · ') || 'No posting details captured'
   const cv = d.tailored_resume_name || d.cv_version_used || d.best_cv || 'unknown résumé'
   const ivs = d.interviews || []
@@ -720,8 +721,8 @@ function Detail({ d, history, menuOpen, setMenuOpen, onStage, onNotes, onDelete,
             {d.has_cached_page && <Button variant="secondary" size="sm"
               {...(__DEMO__ ? { onClick: () => openDemoSnapshot(d.job_id) } : { href: `/api/jobs/${d.job_id}/cached-page`, target: '_blank' })}
               title="Snapshot of the posting from application day" style={{ height: 30 }}>Cached</Button>}
-            {d.url && <Button variant="secondary" size="sm" href={d.url} target="_blank"
-              title="Open the live posting" style={{ height: 30 }}>Live ↗</Button>}
+            {(d.link || d.url) && <Button variant="secondary" size="sm" href={d.link || d.url} target="_blank"
+              onClick={(e) => openPostingFromClick(e, d.link || d.url, { tracking: d.link_tracking, referral: d.link_referral, toast: pushToast })} title="Open the live posting" style={{ height: 30 }}>Live ↗</Button>}
             <IconButton size={25} on={menuOpen} hover="v2-bd" title="More actions"
               onClick={() => setMenuOpen((v) => !v)} style={{ width: 30, height: 30 }}>⋯</IconButton>
             {menuOpen && (
