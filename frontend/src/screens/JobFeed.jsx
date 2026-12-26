@@ -12,6 +12,7 @@ import { ANALYZE, NO_BASES_HINT, SCORE_RESUME, TAILOR, activityText, noScoreSour
 import { PICK_KEY, clickMods, clickSelection } from './rowSelect'
 import { useApifyBoards, apifySourceLabel } from '../apifyBoards'
 import LinkRouteDialog from '../LinkRouteDialog'
+import ReviewBeforeApply from './ReviewBeforeApply'
 
 const FILTERS_KEY = 'v2_feed_filters'
 const SORT_KEY = 'v2_feed_sort'
@@ -272,6 +273,7 @@ export default function V2JobFeed() {
   const [resumesLoaded, setResumesLoaded] = useState(false)   // V-05: the base list answered
   const [stats, setStats] = useState({ arrived_today: 0, unscored: 0 })
   const [linkPick, setLinkPick] = useState(null)     // a job whose link the candidate chooses (LinkRouteDialog)
+  const [reviewJob, setReviewJob] = useState(null)   // a job to review before applying (ReviewBeforeApply)
   const [picker, setPicker] = useState(null)      // {mode, jobs:[...]} — opens the Create-copy modal
   const [cvMode, setCvMode] = useState('tailor')  // 'tailor' | 'copy' method toggle
   const [cvBase, setCvBase] = useState(null)      // selected base résumé id (or 'persona')
@@ -783,8 +785,8 @@ export default function V2JobFeed() {
   // key with preventDefault() even when it closes nothing, and the global Welcome /
   // sign-in overlays above the shell then never see it (R4-E2E-01).
   // No INPUT guard here, so Escape still works from inside a filter menu's search box.
-  const escOpen = menu != null || rowMenu != null || headMenu || shortcutsOpen || picker != null || rescoreJob != null || linkPick != null
-  useEscape(() => { setMenu(null); setRowMenu(null); setHeadMenu(false); setShortcutsOpen(false); setPicker(null); setRescoreJob(null); setLinkPick(null) }, !confirm && escOpen)
+  const escOpen = menu != null || rowMenu != null || headMenu || shortcutsOpen || picker != null || rescoreJob != null || linkPick != null || reviewJob != null
+  useEscape(() => { setMenu(null); setRowMenu(null); setHeadMenu(false); setShortcutsOpen(false); setPicker(null); setRescoreJob(null); setLinkPick(null); setReviewJob(null) }, !confirm && escOpen)
 
   // keyboard
   useEffect(() => {
@@ -1559,6 +1561,7 @@ export default function V2JobFeed() {
                               ['Cover letter ↗', 'c', () => navigate(`/cover-letters?job=${d.id}`)],
                               ['Copy résumé with tracked links', '', () => setPicker({ mode: 'copy', jobs: [d] })],
                               ...(openLink(d) ? [['Open link…', '', () => setLinkPick(d)]] : []),
+                              ['Review before applying…', '', () => setReviewJob(d)],
                             ].map(([label, key, act, bold]) => (
                               <MenuItem key={label} hint={key} hintMono onClick={() => { setHeadMenu(false); act() }}
                                 style={bold ? { color: 'var(--text)', fontWeight: 600 } : undefined}>{label}</MenuItem>
@@ -1937,6 +1940,7 @@ export default function V2JobFeed() {
         )
       })()}
 
+      {/* open-link choice (a referral is kept unless the candidate removes it) and the review before applying */}
       {linkPick && (
         <LinkRouteDialog job={linkPick} onClose={() => setLinkPick(null)} onOpen={(url, options = {}) => {
           const job = linkPick
@@ -1945,6 +1949,7 @@ export default function V2JobFeed() {
           openPosting(url, { tracking: job.link_tracking, toast: pushToast, referral: options.referral || job.link_referral })
         }} />
       )}
+      {reviewJob && <ReviewBeforeApply job={reviewJob} onClose={() => setReviewJob(null)} />}
 
       {/* rescore modal — pick résumés + depth */}
       {rescoreJob && (

@@ -1736,6 +1736,45 @@ def export_docx(resume_id: str, template: Optional[str] = None, format: Optional
     )
 
 
+
+@router.get("/{resume_id}/parse-check")
+async def parse_check(resume_id: str, template: Optional[str] = None, format: Optional[str] = None, db: Session = Depends(get_db)):
+    """Read the PDF and Word files this résumé exports back as text and list the details they lack
+    (analyzer/resume_text_check.py). A local check: nothing is saved and no tracer links are made."""
+    from backend.analyzer import resume_text_check
+
+    resume = get_owned_or_404(db, Resume, resume_id)
+    data = resume.json_data or {}
+    fmt = format or resume.page_format or "letter"
+    footer_text = _resume_footer_text(db, resume)
+    details = resume_text_check.intended_details(data)
+    result = {"details": len(details), "note": resume_text_check.NOTE}
+    try:
+        html = _render_html(data, template or resume.template, fmt)
+        pdf_bytes = await _render_pdf(
+            html,
+            format="A4" if fmt.lower() == "a4" else "Letter",
+            print_background=True,
+            margin={"top": "0", "right": "0", "bottom": "0", "left": "0"},
+            display_header_footer=bool(footer_text),
+            header_template="<span></span>",
+            footer_template=_footer_html_template(footer_text),
+        )
+        result["pdf"] = resume_text_check.check_pdf(details, resume_text_check.pdf_text(pdf_bytes))
+    except Exception as error:
+        logger.error(f"Parse check: PDF failed for resume {resume_id}: {error}")
+        result["pdf"] = {"error": "The PDF could not be made or read."}
+    try:
+        body, headers = resume_text_check.docx_parts(_build_docx(data, fmt, footer_text))
+        result["docx"] = resume_text_check.check_docx(details, body, headers)
+    except ImportError:
+        result["docx"] = {"error": DOCX_MISSING_DETAIL}
+    except Exception as error:
+        logger.error(f"Parse check: DOCX failed for resume {resume_id}: {error}")
+        result["docx"] = {"error": "The Word file could not be made or read."}
+    return result
+
+
 # ── PDF Import ──────────────────────────────────────────────────────────────
 
 # One place for the upload ceiling, so every endpoint that accepts a résumé PDF
