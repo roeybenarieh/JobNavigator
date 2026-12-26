@@ -67,6 +67,17 @@ async def test_drupal_vacancy_cards_are_found(page):
     assert await _titles(page, EEAS) == ["EULEX Kosovo Call for Contributions", "Project Officer in Astana Delegation"]
 
 
+QS_LABS = """
+<a href="/job-detail?id=94410725" class="job-card"><div class="job-header"><h3>Senior Photonics Researcher</h3><div class="job-details"><div class="job-deptt">R&amp;D</div></div></div></a>
+<a href="/job-detail?id=ee46c34f" class="job-card"><div class="job-header"><h3>Senior FPGA Team Leader</h3></div></a>
+"""
+
+
+@pytest.mark.asyncio
+async def test_a_card_that_is_itself_the_link_is_found(page):
+    assert await _titles(page, QS_LABS) == ["Senior FPGA Team Leader", "Senior Photonics Researcher"]
+
+
 @pytest.mark.parametrize("title", ["How we use cookies", "Cookie policy", "Cookie notice for applicants"])
 def test_a_cookie_page_is_not_a_job(title):
     assert _validate_job(title, "https://talent.ecb.europa.eu/careers/CookieSettings") is not None

@@ -322,7 +322,7 @@ async def _extract_job_links_from_page(page, base_url: str, debug: bool = False)
     specific_selectors = [
         '[class*="position-card"] a', '[class*="position-title"] a',
         '[data-automation-id="jobTitle"]',
-        '.job-listing a', '.job-card a', '.opening a',
+        '.job-listing a', '.job-card a', 'a.job-card', '.opening a',
         '[data-job] a', '.career-listing a', '[role="listitem"] a',
         'a.js-view-job',
         '.jobs-item .title a',                    # e.g. ICMPD
