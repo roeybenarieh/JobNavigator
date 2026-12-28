@@ -62,7 +62,7 @@ DEFAULT_SETTINGS = {
     "scoring_output_light": ('Return ONLY this JSON:\n{\n  "scores": {CV_NAMES_HERE: 0-100},\n  "best_cv": "CV_NAME"\n}', "Light scoring output schema"),
     "scoring_output_full": ('Return ONLY this JSON:\n{\n  "scores": {CV_NAMES_HERE: 0-100},\n  "best_cv": "CV_NAME",\n  "breakdown": {"skills": 0-20, "experience": 0-20, "domain": 0-20, "role": 0-20, "requirements": 0-20},\n  "summary": "2-3 sentence assessment of candidate-job fit",\n  "requirement_mapping": [\n    {"requirement": "JD requirement text", "cv_match": "matching CV line or null", "matched": true/false, "severity": "required or preferred"}\n  ],\n  "keyword_coverage_pct": 0-100,\n  "matched_keywords": ["keyword1", "keyword2"],\n  "missing_keywords": ["keyword3", "keyword4"],\n  "hard_blockers": ["blocker if any"],\n  "ats_tip": "one actionable ATS optimization suggestion"\n}', "Full scoring output schema with keyword analysis"),
     "llm_provider": ("claude_api", "LLM provider: claude_api, claude_code, codex_cli, antigravity_cli, opencode_go, openai, ollama, lmstudio, openrouter"),
-    "llm_model": ("claude-sonnet-5", "LLM model name"),
+    "llm_model": ("claude-sonnet-5-6", "LLM model name"),
     "llm_effort": ("", "Reasoning effort for the Primary model (empty = the model's default; values depend on the provider)"),
     # One key per provider (3.1): every model slot on that provider uses it. Empty = the env var of
     # the same name in upper case, for the owner and members on 'inherit' (never a member on 'own').
@@ -83,33 +83,23 @@ DEFAULT_SETTINGS = {
     "scoring_llm_model": ("", "Resume scoring model override (empty = use Primary)"),
     "scoring_llm_effort": ("", "Reasoning effort for the scoring override (empty = the Primary's on the same provider, else the model's default)"),
     "llm_models_list": (json.dumps([
-        {"provider": "claude_api", "model": "claude-sonnet-5"},
-        {"provider": "claude_api", "model": "claude-sonnet-4-6"},
-        {"provider": "claude_api", "model": "claude-opus-5-5"},
-        {"provider": "claude_api", "model": "claude-opus-5"},
-        {"provider": "claude_api", "model": "claude-opus-4-8"},
-        {"provider": "claude_api", "model": "claude-opus-4-7"},
-        {"provider": "claude_api", "model": "claude-opus-4-6"},
-        {"provider": "claude_api", "model": "claude-haiku-4-5"},
-        {"provider": "claude_api", "model": "claude-fable-5-1"},
-        {"provider": "claude_api", "model": "claude-fable-5"},
-        {"provider": "claude_code", "model": "claude-sonnet-5"},
-        {"provider": "claude_code", "model": "claude-sonnet-4-6"},
-        {"provider": "claude_code", "model": "claude-opus-5-5"},
-        {"provider": "claude_code", "model": "claude-opus-5"},
-        {"provider": "claude_code", "model": "claude-opus-4-8"},
-        {"provider": "claude_code", "model": "claude-opus-4-7"},
-        {"provider": "claude_code", "model": "claude-opus-4-6"},
-        {"provider": "claude_code", "model": "claude-haiku-4-5"},
-        {"provider": "claude_code", "model": "claude-fable-5-1"},
-        {"provider": "claude_code", "model": "claude-fable-5"},
+        {"provider": "claude_api", "model": "claude-sonnet-5-6"},
+        {"provider": "claude_api", "model": "claude-opus-5-6"},
+        {"provider": "claude_api", "model": "claude-haiku-5-5"},
+        {"provider": "claude_api", "model": "claude-fable-5-2"},
+        {"provider": "claude_code", "model": "claude-sonnet-5-6"},
+        {"provider": "claude_code", "model": "claude-opus-5-6"},
+        {"provider": "claude_code", "model": "claude-haiku-5-5"},
+        {"provider": "claude_code", "model": "claude-fable-5-2"},
+        {"provider": "codex_cli", "model": "gpt-6.3-astra"},
+        {"provider": "codex_cli", "model": "gpt-6.2-sol"},
+        {"provider": "codex_cli", "model": "gpt-6.2-astra"},
+        {"provider": "codex_cli", "model": "gpt-6.1-terra"},
+        {"provider": "codex_cli", "model": "gpt-6.1-sol"},
         {"provider": "codex_cli", "model": "gpt-6-astra"},
         {"provider": "codex_cli", "model": "gpt-6-sol"},
         {"provider": "codex_cli", "model": "gpt-6-luna"},
-        {"provider": "codex_cli", "model": "gpt-5.6-sol"},
-        {"provider": "codex_cli", "model": "gpt-5.6-terra"},
         {"provider": "codex_cli", "model": "gpt-5.6-luna"},
-        {"provider": "codex_cli", "model": "gpt-5.5"},
         # Antigravity CLI — Google subscription. Slugs carry the reasoning effort;
         # `agy models` is the live catalog and it also serves non-Google models.
         {"provider": "antigravity_cli", "model": "gemini-3.8-flash-high"},
@@ -122,20 +112,15 @@ DEFAULT_SETTINGS = {
         {"provider": "antigravity_cli", "model": "claude-sonnet-4-6"},
         {"provider": "antigravity_cli", "model": "claude-opus-4-6-thinking"},
         {"provider": "antigravity_cli", "model": "gpt-oss-120b-medium"},
+        {"provider": "openai", "model": "gpt-6.3-astra"},
+        {"provider": "openai", "model": "gpt-6.2-sol"},
+        {"provider": "openai", "model": "gpt-6.2-astra"},
+        {"provider": "openai", "model": "gpt-6.1-terra"},
+        {"provider": "openai", "model": "gpt-6.1-sol"},
         {"provider": "openai", "model": "gpt-6-astra"},
         {"provider": "openai", "model": "gpt-6-sol"},
         {"provider": "openai", "model": "gpt-6-luna"},
-        {"provider": "openai", "model": "gpt-5.6-sol"},
-        {"provider": "openai", "model": "gpt-5.6-terra"},
         {"provider": "openai", "model": "gpt-5.6-luna"},
-        {"provider": "openai", "model": "gpt-5.5"},
-        {"provider": "openai", "model": "gpt-5.4"},
-        {"provider": "openai", "model": "gpt-5.4-mini"},
-        {"provider": "openai", "model": "gpt-5.4-nano"},
-        {"provider": "openai", "model": "gpt-5.2"},
-        {"provider": "openai", "model": "gpt-4o"},
-        {"provider": "openai", "model": "gpt-4o-mini"},
-        {"provider": "openai", "model": "o3"},
         {"provider": "ollama", "model": "llama3.3:70b"},
         {"provider": "ollama", "model": "llama3.1:8b"},
         {"provider": "ollama", "model": "qwen2.5:32b"},
@@ -1217,10 +1202,44 @@ def _all_rows(db, key: str) -> list:
     return sorted(rows, key=lambda r: r.account_id is not None)
 
 
+
+
+# Model IDs shipped by earlier releases. Never infer that an unknown, user-added ID is obsolete.
+_CLAUDE_MODEL_UPGRADES = {
+    "claude-sonnet-4-6": "claude-sonnet-5-5",
+    "claude-sonnet-5": "claude-sonnet-5-5",
+    "claude-opus-4-6": "claude-opus-5-5",
+    "claude-opus-4-7": "claude-opus-5-5",
+    "claude-opus-4-8": "claude-opus-5-5",
+    "claude-opus-5": "claude-opus-5-5",
+    "claude-haiku-4-5": "claude-haiku-5-5",
+    "claude-fable-5": "claude-fable-5-2",
+    "claude-fable-5-1": "claude-fable-5-2",
+}
+_CODEX_MODEL_UPGRADES = {"gpt-5.6-sol": "gpt-6.2-sol", "gpt-5.6-terra": "gpt-6.1-terra"}
+_MODEL_UPGRADES = {
+    "claude_api": _CLAUDE_MODEL_UPGRADES, "claude_code": _CLAUDE_MODEL_UPGRADES,
+    "codex_cli": _CODEX_MODEL_UPGRADES, "openai": _CODEX_MODEL_UPGRADES,
+}
+_OLD_BUILTIN_MODELS = {
+    "claude_api": set(_CLAUDE_MODEL_UPGRADES) | {"claude-haiku-4-5-20251001"},
+    "claude_code": set(_CLAUDE_MODEL_UPGRADES) | {"claude-haiku-4-5-20251001"},
+    "codex_cli": set(_CODEX_MODEL_UPGRADES) | {"gpt-5.5", "gpt-5.3-codex"},
+    "openai": set(_CODEX_MODEL_UPGRADES) | {
+        "gpt-5.5", "gpt-5.4", "gpt-5.4-mini", "gpt-5.4-nano", "gpt-5.2",
+        "gpt-5.3-codex", "gpt-4o", "gpt-4o-mini", "o3", "o3-mini", "o4-mini",
+    },
+}
+_MODEL_SLOTS = [
+    ("llm_provider", "llm_model", "llm_effort"),
+    ("llm_fallback_provider", "llm_fallback_model", "llm_fallback_effort"),
+    *[(f"{feature}_llm_provider", f"{feature}_llm_model", f"{feature}_llm_effort")
+      for feature in ("email", "cv_tailor", "cover_letter", "autofill", "scoring")],
+]
+_MODEL_CATALOG_MIGRATED = "llm_catalog_202612_migrated"
+
 def migrate_llm_settings(db):
-    """Refresh llm_models_list to current defaults, re-point openai_compat settings to openai, and rename the dated haiku model alias."""
-    # Additive seed: default models are offered ONCE (tracked in llm_seeded_models);
-    # after that the user's list is authoritative, but genuinely-new defaults still propagate.
+    """Update shipped models without removing custom entries or losing active selections."""
     row = install_row(db, "llm_models_list")
     seen_row = install_row(db, "llm_seeded_models")
     if seen_row is None:
@@ -1233,50 +1252,118 @@ def migrate_llm_settings(db):
         seen_before = set(json.loads(seen_row.value or "[]"))
     except (ValueError, TypeError):
         seen_before = set()
-    # Defaults this release offers for the first time; they reach every list below.
+    default_keys = {mkey(d) for d in default_list}
     new_defaults = [d for d in default_list if mkey(d) not in seen_before]
+    stale_keys = {
+        f"{provider}|{model}"
+        for provider, models in _OLD_BUILTIN_MODELS.items() for model in models
+    } | {key for key in seen_before
+         if isinstance(key, str) and key.partition("|")[0] in _OLD_BUILTIN_MODELS}
+    stale_keys -= default_keys
+
+    list_rows = _all_rows(db, "llm_models_list")
+
+    def _parse(list_row):
+        try:
+            models = json.loads(list_row.value or "[]")
+        except (ValueError, TypeError):
+            models = []
+        return [m for m in models if isinstance(m, dict)] if isinstance(models, list) else []
+
+    catalogs = {r.account_id: _parse(r) for r in list_rows}
+    keys = {key for slot in _MODEL_SLOTS for key in slot}
+    settings = {(r.account_id, r.key): r for r in db.query(Setting).filter(Setting.key.in_(keys)).all()}
+
+    def _provider(account_id, key):
+        provider_row = settings.get((account_id, key))
+        provider = provider_row.value if provider_row else ""
+        if not provider and key != "llm_fallback_provider":
+            primary = settings.get((account_id, "llm_provider"))
+            provider = primary.value if primary else ""
+            if not provider and account_id is None:
+                provider = DEFAULT_SETTINGS["llm_provider"][0]
+            elif not provider and account_id is not None:
+                # A member on its own Models section uses seeded defaults, never the owner's.
+                from backend.accounts.settings import section_mode
+                if section_mode(db, account_id, "models") == "own":
+                    provider = DEFAULT_SETTINGS["llm_provider"][0]
+        return "openai" if provider == "openai_compat" else (provider or "")
+
+    def _custom(account_id):
+        models = catalogs.get(account_id)
+        if models is None:
+            models = catalogs.get(None, [])
+        return {mkey(m) for m in models if m.get("custom")}
+
+    migrated = install_row(db, _MODEL_CATALOG_MIGRATED) is not None
+    forced_defaults = {}
+    selected = {}
+    unknown_selected = {}
+    for account_id in {account_id for account_id, _ in settings} | set(catalogs):
+        custom = _custom(account_id)
+        if account_id is None:
+            update_selection = True
+        else:
+            from backend.accounts.settings import section_mode
+            update_selection = section_mode(db, account_id, "models") == "own"
+        for provider_key, model_key, effort_key in _MODEL_SLOTS:
+            model_row = settings.get((account_id, model_key))
+            effort_row = settings.get((account_id, effort_key))
+            if not model_row and not effort_row:
+                continue
+            provider = _provider(account_id, provider_key)
+            if model_row and model_row.value:
+                old_model = model_row.value
+                custom_model = (f"{provider}|{old_model}" in custom if provider else
+                                any(k.partition("|")[2] == old_model for k in custom))
+                if old_model == "claude-haiku-4-5-20251001" and not custom_model:
+                    model_row.value = "claude-haiku-4-5"
+                if not migrated and update_selection and not custom_model:
+                    replacement = _MODEL_UPGRADES.get(provider, {}).get(model_row.value)
+                    if replacement:
+                        model_row.value = replacement
+                        forced_defaults.setdefault(account_id, set()).add(f"{provider}|{replacement}")
+                if provider:
+                    selected.setdefault(account_id, set()).add(f"{provider}|{model_row.value}")
+                else:
+                    unknown_selected.setdefault(account_id, set()).add(model_row.value)
+            if not migrated and update_selection and provider == "codex_cli" and effort_row and effort_row.value == "none":
+                effort_row.value = ""
 
     def _merge(list_row):
-        try:
-            current = json.loads(list_row.value)
-        except (ValueError, TypeError):
-            current = []
-        if not isinstance(current, list):
-            current = []
-        current = [m for m in current if isinstance(m, dict) and m.get("provider") != "openai_compat"]
+        account_id = list_row.account_id
+        current = [
+            m for m in catalogs.get(account_id, [])
+            if m.get("provider") != "openai_compat"
+            and (m.get("custom") or mkey(m) not in stale_keys
+                 or mkey(m) in selected.get(account_id, set())
+                 or m.get("model") in unknown_selected.get(account_id, set()))
+        ]
         have = {mkey(m) for m in current}
-        for d in new_defaults:
-            if mkey(d) not in have:   # new default the user never removed
+        forced = forced_defaults.get(account_id, set())
+        for d in default_list:
+            if (d in new_defaults or mkey(d) in forced) and mkey(d) not in have:
                 current.append(d)
                 have.add(mkey(d))
+        # An older one-time migration may select a model that is no longer a default.
+        for key in sorted(forced - have):
+            provider, _, model = key.partition("|")
+            current.append({"provider": provider, "model": model})
         list_row.value = json.dumps(current)
 
+    for list_row in list_rows:
+        if list_row.value:
+            _merge(list_row)
     if row and row.value:
-        _merge(row)
-        seen_row.value = json.dumps(sorted(seen_before | {mkey(d) for d in default_list}))
-    # R3-04: a member on its own Models section keeps its own list; it gets the same new
-    # defaults (one seen-list for the install, so a default it deleted stays deleted).
-    for member_row in db.query(Setting).filter(Setting.key == "llm_models_list",
-                                               Setting.account_id.isnot(None)).all():
-        if member_row.value:
-            _merge(member_row)
+        seen_row.value = json.dumps(sorted(seen_before | default_keys))
 
-    provider_keys = ["llm_provider", "llm_fallback_provider", "email_llm_provider",
-                     "cv_tailor_llm_provider", "cover_letter_llm_provider", "autofill_llm_provider",
-                     "scoring_llm_provider"]
-    for key in provider_keys:
-        for r in _all_rows(db, key):
-            if r.value == "openai_compat":
-                r.value = "openai"
-
-    model_keys = ["llm_model", "llm_fallback_model", "email_llm_model",
-                  "cv_tailor_llm_model", "cover_letter_llm_model", "autofill_llm_model",
-                  "scoring_llm_model"]
-    for key in model_keys:
-        for r in _all_rows(db, key):
-            if r.value == "claude-haiku-4-5-20251001":
-                r.value = "claude-haiku-4-5"
-
+    for provider_key, _, _ in _MODEL_SLOTS:
+        for provider_row in _all_rows(db, provider_key):
+            if provider_row.value == "openai_compat":
+                provider_row.value = "openai"
+    if not migrated:
+        db.add(Setting(key=_MODEL_CATALOG_MIGRATED, value="1",
+                       description="Internal: model catalog upgrade applied"))
     db.commit()
 
 

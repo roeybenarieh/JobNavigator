@@ -11,11 +11,14 @@ _CLAUDE_FABLE_5 = {"input_per_mtok": 10.0, "output_per_mtok": 50.0, "cache_read_
 _CLAUDE_FABLE_51 = {  # Fable 5.1 — Fable 5's card, but cache reads are $0.25
     "input_per_mtok": 10.0, "output_per_mtok": 50.0, "cache_read_per_mtok": 0.25, "cache_write_per_mtok": 12.50,
 }
-_CLAUDE_OPUS_55 = {  # Opus 5.5 — $4/$20
+_CLAUDE_OPUS_55 = {  # Opus 5.5 and 5.6 — $4/$20
     "input_per_mtok": 4.0, "output_per_mtok": 20.0, "cache_read_per_mtok": 0.20, "cache_write_per_mtok": 5.00,
 }
 _CLAUDE_OPUS = {  # Opus 5 / 4.8 / 4.7 / 4.6 / 4.5 share the $5/$25 card
     "input_per_mtok": 5.0, "output_per_mtok": 25.0, "cache_read_per_mtok": 0.50, "cache_write_per_mtok": 6.25,
+}
+_CLAUDE_SONNET_55 = {  # Sonnet 5.5 and 5.6 — $2/$10
+    "input_per_mtok": 2.0, "output_per_mtok": 10.0, "cache_read_per_mtok": 0.10, "cache_write_per_mtok": 2.50,
 }
 _CLAUDE_SONNET_5 = {  # Sonnet 5 — $2/$10 is now the standard price
     "input_per_mtok": 2.0, "output_per_mtok": 10.0, "cache_read_per_mtok": 0.20, "cache_write_per_mtok": 2.50,
@@ -36,8 +39,15 @@ def _oa(inp: float, out: float, cache_read: Optional[float] = None) -> dict:
 # Per million tokens, USD.
 PRICING: dict[str, dict[str, dict]] = {
     "claude_api": {
+        "claude-fable-5-2": {"input_per_mtok": 8.0, "output_per_mtok": 40.0,
+                             "cache_read_per_mtok": 0.20, "cache_write_per_mtok": 10.0},
+        "claude-sonnet-5-6": _CLAUDE_SONNET_55,
+        "claude-sonnet-5-5": _CLAUDE_SONNET_55,
+        "claude-haiku-5-5": {"input_per_mtok": 0.10, "output_per_mtok": 0.50,
+                             "cache_read_per_mtok": 0.01, "cache_write_per_mtok": 0.125},
         "claude-fable-5-1": _CLAUDE_FABLE_51,
         "claude-fable-5": _CLAUDE_FABLE_5,
+        "claude-opus-5-6": _CLAUDE_OPUS_55,
         "claude-opus-5-5": _CLAUDE_OPUS_55,
         "claude-opus-5": _CLAUDE_OPUS,
         "claude-opus-4-8": _CLAUDE_OPUS,
@@ -51,6 +61,11 @@ PRICING: dict[str, dict[str, dict]] = {
         "claude-haiku-4-5-20251001": _CLAUDE_HAIKU,  # legacy dated id
     },
     "openai": {
+        "gpt-6.3-astra": _oa(8.0, 40.0, 0.40),
+        "gpt-6.2-astra": _oa(8.0, 40.0, 0.40),
+        "gpt-6.2-sol": _oa(2.0, 10.0, 0.10),
+        "gpt-6.1-sol": _oa(2.0, 10.0, 0.10),
+        "gpt-6.1-terra": _oa(1.0, 5.0, 0.05),
         "gpt-6-astra": _oa(10.0, 50.0, 1.00),
         "gpt-6-sol": _oa(2.0, 10.0, 0.20),
         "gpt-6-luna": _oa(0.10, 0.50, 0.01),
@@ -69,6 +84,25 @@ PRICING: dict[str, dict[str, dict]] = {
         "o3-pro": _oa(20.0, 80.0),
         "o4-mini": _oa(1.10, 4.40, 0.275),
     },
+}
+
+# Standard long-context rates apply to the entire request above the threshold.
+# Anthropic counts input, cache reads and cache writes toward the Haiku threshold.
+# OpenAI: https://developers.openai.com/api/docs/pricing
+# Anthropic: https://platform.claude.com/docs/en/about-claude/pricing
+_LONG_CONTEXT_PRICING = {
+    ("claude_api", "claude-haiku-5-5"): (
+        100_000, {"input_per_mtok": 0.50, "output_per_mtok": 2.50,
+                  "cache_read_per_mtok": 0.05, "cache_write_per_mtok": 0.625}),
+    ("openai", "gpt-6.3-astra"): (272_000, _oa(16.0, 60.0, 0.80)),
+    ("openai", "gpt-6.2-astra"): (272_000, _oa(16.0, 60.0, 0.80)),
+    ("openai", "gpt-6.2-sol"): (272_000, _oa(4.0, 15.0, 0.20)),
+    ("openai", "gpt-6.1-sol"): (272_000, _oa(4.0, 15.0, 0.20)),
+    ("openai", "gpt-6.1-terra"): (272_000, _oa(2.0, 7.50, 0.10)),
+    ("openai", "gpt-6-astra"): (272_000, _oa(20.0, 75.0, 2.00)),
+    ("openai", "gpt-6-sol"): (272_000, _oa(4.0, 15.0, 0.40)),
+    ("openai", "gpt-6-luna"): (272_000, _oa(0.20, 0.75, 0.02)),
+    ("openai", "gpt-5.6-luna"): (272_000, _oa(0.40, 1.80, 0.04)),
 }
 
 # Providers whose calls are covered by flat subscription / local compute — always $0.
@@ -135,6 +169,9 @@ def calc_cost(provider: str, model: str,
     p = get_pricing(provider, model)
     if not p:
         return 0.0
+    long_context = _LONG_CONTEXT_PRICING.get((provider, model))
+    if long_context and input_tokens + cache_read_tokens + cache_write_tokens > long_context[0]:
+        p = long_context[1]
     return (
         input_tokens * p["input_per_mtok"] / 1_000_000
         + output_tokens * p["output_per_mtok"] / 1_000_000

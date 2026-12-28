@@ -612,6 +612,45 @@ def test_migrate_llm_settings_updates_member_rows(test_db, accounts):
     assert mkey(new_default) in install_keys and mkey(old_default) in install_keys
 
 
+def test_member_own_models_with_seeded_primary_provider_upgrade(test_db, accounts):
+    from backend.accounts.context import unscoped
+    from backend.seed import migrate_llm_settings
+
+    _, member = accounts
+    _policy(test_db, member, "models", "own")
+    _own(test_db, member, "llm_models_list", json.dumps([
+        {"provider": "claude_api", "model": "claude-sonnet-5"},
+    ]))
+    _own(test_db, member, "llm_model", "claude-sonnet-5")
+
+    with unscoped():
+        migrate_llm_settings(test_db)
+
+    saved = {r.key: r.value for r in test_db.query(Setting).filter(Setting.account_id == member)}
+    assert saved["llm_model"] == "claude-sonnet-5-5"
+    assert {"provider": "claude_api", "model": "claude-sonnet-5-5"} in json.loads(saved["llm_models_list"])
+
+
+def test_inherited_member_keeps_dormant_model_selection(test_db, accounts):
+    from backend.accounts.context import unscoped
+    from backend.seed import migrate_llm_settings
+
+    _, member = accounts
+    _policy(test_db, member, "models", "inherit")
+    _own(test_db, member, "llm_models_list", json.dumps([
+        {"provider": "claude_code", "model": "claude-sonnet-5"},
+    ]))
+    _own(test_db, member, "llm_provider", "claude_code")
+    _own(test_db, member, "llm_model", "claude-sonnet-5")
+
+    with unscoped():
+        migrate_llm_settings(test_db)
+
+    saved = {r.key: r.value for r in test_db.query(Setting).filter(Setting.account_id == member)}
+    assert saved["llm_model"] == "claude-sonnet-5"
+    assert {"provider": "claude_code", "model": "claude-sonnet-5"} in json.loads(saved["llm_models_list"])
+
+
 def test_migrate_cv_terminology_updates_member_rows(test_db, accounts):
     from backend.accounts.context import unscoped
     from backend.seed import migrate_cv_terminology

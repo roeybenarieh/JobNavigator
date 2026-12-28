@@ -366,9 +366,9 @@ def test_an_unparseable_seen_marker_is_treated_as_empty(test_db):
 
     models = json.loads(test_db.query(Setting).filter(Setting.key == "llm_models_list").one().value)
     assert {"provider": "ollama", "model": "mine"} in models
-    assert {"provider": "claude_api", "model": "claude-sonnet-5"} in models
+    assert {"provider": "claude_api", "model": "claude-sonnet-5-6"} in models
     seen = json.loads(test_db.query(Setting).filter(Setting.key == "llm_seeded_models").one().value)
-    assert "claude_api|claude-sonnet-5" in seen
+    assert "claude_api|claude-sonnet-5-6" in seen
     assert seen == sorted(seen)
 
 

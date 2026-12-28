@@ -224,6 +224,13 @@ async def test_the_fallback_uses_its_own_effort(test_db, monkeypatch):
     assert efforts == ["max", "none"]
 
 
+def test_codex_effort_catalog_matches_current_cli():
+    from backend.analyzer.llm_client import REASONING_EFFORTS, _supported_effort
+    assert REASONING_EFFORTS["codex_cli"] == ("low", "medium", "high", "xhigh", "max", "ultra")
+    assert _supported_effort("codex_cli", "ultra") == "ultra"
+    assert _supported_effort("codex_cli", "none") == ""
+
+
 def _seed_first_run(test_db):
     """Open access for the API client: with INITIAL_API_KEY set in the environment the
     middleware wants a key unless the dashboard_api_key row exists and is empty."""

@@ -40,6 +40,13 @@ def test_get_settings_parses_json_values(client, test_db):
     assert client.get("/api/settings").json()["dedup_tracking_params"] == ["a", "b"]
 
 
+def test_model_catalog_migration_marker_is_internal(client, test_db):
+    marker = "llm_catalog_202612_migrated"
+    set_setting(test_db, marker, "1")
+    assert marker not in client.get("/api/settings").json()
+    assert client.patch("/api/settings", json={marker: "1"}).status_code == 400
+
+
 def test_get_defaults_is_a_flat_map(client):
     r = assert_clean(client.get("/api/settings/defaults"), 200)
     assert isinstance(r.json(), dict) and r.json()

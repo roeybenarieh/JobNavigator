@@ -13,7 +13,7 @@ logger = logging.getLogger("jobnavigator.llm")
 
 
 DEFAULT_PROVIDER = "claude_api"
-DEFAULT_MODEL = "claude-sonnet-5"
+DEFAULT_MODEL = "claude-sonnet-5-6"
 _QUOTA_RE = re.compile(r"usage limit|rate limit|quota|too many requests|\b429\b", re.I)
 
 # Reasoning-effort values each provider accepts; "" sends none, so the model uses its own default.
@@ -23,7 +23,7 @@ _QUOTA_RE = re.compile(r"usage limit|rate limit|quota|too many requests|\b429\b"
 REASONING_EFFORTS = {
     "claude_api": ("low", "medium", "high", "xhigh", "max"),
     "claude_code": ("low", "medium", "high", "xhigh", "max"),
-    "codex_cli": ("none", "low", "medium", "high", "xhigh", "max"),
+    "codex_cli": ("low", "medium", "high", "xhigh", "max", "ultra"),
     "openai": ("none", "low", "medium", "high", "xhigh", "max"),
     "openrouter": ("none", "minimal", "low", "medium", "high", "xhigh", "max"),
     "ollama": ("none", "low", "medium", "high"),

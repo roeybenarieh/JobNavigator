@@ -129,3 +129,47 @@ def test_free_providers_set():
     assert "opencode_go" in FREE_PROVIDERS
     assert "ollama" in FREE_PROVIDERS
     assert "lmstudio" in FREE_PROVIDERS
+
+
+@pytest.mark.parametrize(("model", "rates"), [
+    ("claude-sonnet-5-5", (2.0, 10.0, 0.10, 2.50)),
+    ("claude-sonnet-5-6", (2.0, 10.0, 0.10, 2.50)),
+    ("claude-opus-5-5", (4.0, 20.0, 0.20, 5.00)),
+    ("claude-opus-5-6", (4.0, 20.0, 0.20, 5.00)),
+    ("claude-fable-5-2", (8.0, 40.0, 0.20, 10.00)),
+    ("claude-haiku-5-5", (0.10, 0.50, 0.01, 0.125)),
+])
+def test_current_claude_api_model_prices(model, rates):
+    p = get_pricing("claude_api", model)
+    assert (p["input_per_mtok"], p["output_per_mtok"],
+            p["cache_read_per_mtok"], p["cache_write_per_mtok"]) == rates
+
+
+@pytest.mark.parametrize(("model", "rates"), [
+    ("gpt-6.3-astra", (8.0, 40.0, 0.40)),
+    ("gpt-6.2-astra", (8.0, 40.0, 0.40)),
+    ("gpt-6.2-sol", (2.0, 10.0, 0.10)),
+    ("gpt-6.1-sol", (2.0, 10.0, 0.10)),
+    ("gpt-6.1-terra", (1.0, 5.0, 0.05)),
+])
+def test_current_openai_api_model_prices(model, rates):
+    p = get_pricing("openai", model)
+    assert (p["input_per_mtok"], p["output_per_mtok"], p["cache_read_per_mtok"]) == rates
+
+
+def test_haiku_55_long_context_counts_cached_tokens():
+    short = calc_cost("claude_api", "claude-haiku-5-5", input_tokens=40_000,
+                      cache_read_tokens=40_000, cache_write_tokens=20_000, output_tokens=1_000)
+    long = calc_cost("claude_api", "claude-haiku-5-5", input_tokens=40_001,
+                     cache_read_tokens=40_000, cache_write_tokens=20_000, output_tokens=1_000)
+    assert short == pytest.approx(0.0074)
+    assert long == pytest.approx(0.0370005)
+
+
+def test_openai_long_context_counts_cached_tokens():
+    short = calc_cost("openai", "gpt-6.3-astra", input_tokens=271_999,
+                      cache_read_tokens=1, output_tokens=1_000)
+    long = calc_cost("openai", "gpt-6.3-astra", input_tokens=272_000,
+                     cache_read_tokens=1, output_tokens=1_000)
+    assert short == pytest.approx((271_999 * 8 + 0.4 + 1_000 * 40) / 1_000_000)
+    assert long == pytest.approx((272_000 * 16 + 0.8 + 1_000 * 60) / 1_000_000)
