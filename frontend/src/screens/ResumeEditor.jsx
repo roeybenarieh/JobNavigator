@@ -18,6 +18,8 @@ import {
   SectionShell, SectionEditor, BandRule,
 } from './ResumeSections'
 import ResumeName from './ResumeName'
+import { openLink } from '../linkKinds'
+import { openPostingFromClick } from '../atsEntry'
 import { Band, Button, Check, ChoiceCard, ChoiceModal, ChoiceRow, FooterRow, Heading, HeaderRow, Helper, IconButton, Input, Label, Menu, MenuHead, MenuItem, ModalPanel, Mono, NavLink, Pill, Rule, ScoreRing, Spinner, Surface, Textarea, ToolbarTrigger } from '../ui'
 
 // contiguous prefix/suffix word diff → { before, removed, added, after }
@@ -559,7 +561,7 @@ export default function ResumeEditor() {
             <div style={{ fontSize: 12.5, fontWeight: 500, color: 'var(--text-2)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', minWidth: 0, lineHeight: '18px' }}>
               {!ctxReady ? NBSP : <>
               {jobData?.company
-                ? <>Tailored for <span style={{ color: 'var(--text)' }}>{jobData.company}{jobData.title ? ` — ${jobData.title}` : ''}</span><ClosedMark jobId={doc.job_id} /></>
+                ? <>Tailored for <span style={{ color: 'var(--text)' }}>{jobData.company}{jobData.title ? ` — ${jobData.title}` : ''}</span><ClosedMark jobId={doc.job_id} />{openLink(jobData) && <><BandRule /><a href={openLink(jobData)} target="_blank" rel="noopener noreferrer" title="Open the job posting" onClick={(e) => openPostingFromClick(e, openLink(jobData), { tracking: jobData.link_tracking, toast: pushToast })} style={{ color: 'var(--accent)', textDecoration: 'none' }}>Open ↗</a></>}</>
                 : (jobless && freeformJd ? 'Tailored from a pasted description' : 'Tailored copy')}
               {doc.parent_id && (() => {
                 // A freeform copy has no "→" to split on, so the name heuristic returns the
