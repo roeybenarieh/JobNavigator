@@ -21,6 +21,7 @@ from backend.scraper._shared.urls import host_matches
 
 OPEN, CLOSED, UNKNOWN = "open", "closed", "unknown"
 FRESH_FOR = timedelta(hours=24)
+MANUAL_REASON = "Closed by you"
 
 # Lower-case phrases a closed posting's page says.
 CLOSED_PHRASES = (
@@ -183,9 +184,12 @@ def _as_dict(job) -> dict:
 
 
 async def ensure_checked(db, job, force: bool = False) -> dict:
-    """The job's open state, checked again when the last answer is older than a day (or `force`)."""
+    """The job's open state, checked again when the last answer is older than a day (or `force`).
+    A posting you marked closed by hand stays that way until you reopen it."""
     from backend.models.db import LinkedinLookup
     from backend.scraper._shared.link_kinds import job_link
+    if job.open_state == CLOSED and job.open_reason == MANUAL_REASON:
+        return _as_dict(job)
     checked = job.open_checked_at
     if checked is not None and checked.tzinfo is None:
         checked = checked.replace(tzinfo=timezone.utc)

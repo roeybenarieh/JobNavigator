@@ -1378,6 +1378,26 @@ async def open_check(job_id: str, force: bool = False, db: Session = Depends(get
     return await ensure_checked(db, job, force=force)
 
 
+@router.post("/{job_id}/closed")
+def set_closed_by_hand(job_id: str, body: dict, db: Session = Depends(get_db)):
+    """Mark a posting closed by hand, or reopen it. Reopening clears only a mark you made;
+    a closed posting the scraper found is left as it is. The job's status never changes."""
+    from backend.scraper._shared.still_open import CLOSED, MANUAL_REASON
+    job = db.query(Job).filter(Job.id == job_id).first()
+    if not job:
+        raise HTTPException(status_code=404, detail="Job not found")
+    closed = body.get("closed")
+    if not isinstance(closed, bool):
+        raise HTTPException(status_code=400, detail="closed must be true or false")
+    if closed:
+        job.open_state, job.open_reason, job.open_checked_at = CLOSED, MANUAL_REASON, None
+    elif job.open_state == CLOSED and job.open_reason == MANUAL_REASON:
+        job.open_state, job.open_reason, job.open_checked_at = None, None, None
+    db.commit()
+    return {"open_state": job.open_state, "open_reason": job.open_reason,
+            "open_checked_at": job.open_checked_at.isoformat() if job.open_checked_at else None}
+
+
 @router.get("/{job_id}/frame-check")
 async def frame_check(job_id: str, db: Session = Depends(get_db)):
     """Report whether the posting can be embedded in an iframe without the extension; blocks only on a confident framing signal (X-Frame-Options or a CSP frame-ancestors directive) on a successful fetch, and treats a fetch error as embeddable so the feed still tries the live preview."""

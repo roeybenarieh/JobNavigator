@@ -33,5 +33,8 @@ describe('still open', () => {
     const t = closedTag({ open_state: 'closed', open_reason: 'the page returns 404', open_checked_at: new Date().toISOString() })
     expect(t.text).toBe('Closed posting')
     expect(t.title).toMatch(/^Looks closed: the page returns 404 · checked .* · click to check again$/)
+    const mine = closedTag({ open_state: 'closed', open_reason: 'Closed by you', open_checked_at: null })
+    expect(mine.text).toBe('Closed posting')
+    expect(mine.title).toBe('Closed by you · reopen it from the ⋯ menu')
   })
 })

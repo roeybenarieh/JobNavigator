@@ -270,6 +270,50 @@ def test_the_feed_filters_and_counts_by_posting_state(test_db, api_client):
     assert counts == {"open": 2, "closed": 1}
 
 
+def test_a_mark_closed_by_hand_sets_and_clears(test_db, api_client):
+    from backend.models.db import Setting
+    test_db.add(Setting(key="dashboard_api_key", value=""))
+    job = _job(test_db, "https://job-boards.greenhouse.io/acme/jobs/4012345", company="Acme", title="PM")
+    body = api_client.post(f"/api/jobs/{job.id}/closed", json={"closed": True}).json()
+    assert body["open_state"] == "closed" and body["open_reason"] == so.MANUAL_REASON and body["open_checked_at"] is None
+    assert job.status == "new", "marking closed never changes the job's status"
+    body = api_client.post(f"/api/jobs/{job.id}/closed", json={"closed": False}).json()
+    assert body["open_state"] is None and body["open_reason"] is None
+
+
+def test_closed_by_hand_rejects_a_non_boolean_and_an_unknown_job(test_db, api_client):
+    from backend.models.db import Setting
+    import uuid
+    test_db.add(Setting(key="dashboard_api_key", value=""))
+    job = _job(test_db, "https://job-boards.greenhouse.io/acme/jobs/4012345", company="Acme", title="PM")
+    assert api_client.post(f"/api/jobs/{job.id}/closed", json={"closed": "yes"}).status_code == 400
+    assert api_client.post(f"/api/jobs/{uuid.uuid4()}/closed", json={"closed": True}).status_code == 404
+
+
+def test_reopen_leaves_a_closed_posting_the_scraper_found(test_db, api_client):
+    from backend.models.db import Setting
+    test_db.add(Setting(key="dashboard_api_key", value=""))
+    job = _job(test_db, "https://job-boards.greenhouse.io/acme/jobs/4012345", company="Acme", title="PM")
+    job.open_state, job.open_reason = "closed", "Greenhouse: the posting is gone"
+    test_db.commit()
+    body = api_client.post(f"/api/jobs/{job.id}/closed", json={"closed": False}).json()
+    assert body["open_state"] == "closed" and body["open_reason"] == "Greenhouse: the posting is gone"
+
+
+@pytest.mark.asyncio
+async def test_a_mark_closed_by_hand_is_not_rechecked(test_db, monkeypatch):
+    job = _job(test_db, "https://job-boards.greenhouse.io/acme/jobs/4012345", company="Acme", title="PM")
+    job.open_state, job.open_reason, job.open_checked_at = "closed", so.MANUAL_REASON, None
+    test_db.commit()
+
+    async def fake_check(url, fetch=None):
+        raise AssertionError("a mark you made is not checked")
+    monkeypatch.setattr(so, "check_link", fake_check)
+    out = await so.ensure_checked(test_db, job)
+    out = await so.ensure_checked(test_db, job, force=True)
+    assert out["open_state"] == "closed" and out["open_reason"] == so.MANUAL_REASON
+
+
 @pytest.mark.asyncio
 async def test_the_check_asks_like_a_browser(monkeypatch):
     """Meta answers 400 to a request without Accept-Language and the Sec-Fetch headers."""

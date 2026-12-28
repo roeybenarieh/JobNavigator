@@ -88,6 +88,8 @@ def apply_result(db, linkedin_id: str, apply_url, result: str, closed=None) -> i
                     Job.status != "ignored").all())
     if closed:
         for job in rows:
+            if job.open_state == "closed" and job.open_reason == "Closed by you":
+                continue
             job.open_state, job.open_reason = closed
             job.open_checked_at = datetime.now(timezone.utc)
     if result == "employer" and apply_url:

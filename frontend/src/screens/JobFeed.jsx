@@ -583,6 +583,23 @@ export default function V2JobFeed() {
   }, [pushToast, fetchJobs, refreshStats])
   const saveJob = async (j) => { const willSave = !j.saved, ps = j.status, pv = j.saved; if (willSave && scoredCount(j) === 0) watchForScore(j.id); if (await patchRemote(j, { saved: willSave, status: willSave ? 'saved' : 'new' })) { showUndo(j, ps, pv, `${willSave ? 'Saved' : 'Unsaved'} "${j.title}"`); if (willSave) track('job_saved') } }
   const skipJob = async (j) => { const ps = j.status, pv = j.saved; if (await patchRemote(j, { status: 'skip' })) { showUndo(j, ps, pv, `Skipped "${j.title}"`); track('job_skipped') } }
+  // Mark a posting closed by hand, or reopen your own mark (the scraper's closed marks are not touched from here).
+  const closedByHand = useCallback(async (j, closed) => {
+    patchLocal(j.id, closed ? { open_state: 'closed', open_reason: 'Closed by you', open_checked_at: null } : { open_state: null, open_reason: null, open_checked_at: null })
+    try { await api.post(`/jobs/${j.id}/closed`, { closed }); reloadFacets(); return true }
+    catch (e) { console.error(e); pushToast({ kind: 'error', msg: `Couldn't update "${j.title}"` }); fetchJobs(); return false }
+  }, [patchLocal, reloadFacets, pushToast, fetchJobs])
+  const markClosed = async (j) => {
+    const manual = j.open_state === 'closed' && j.open_reason === 'Closed by you'
+    const prev = { open_state: j.open_state ?? null, open_reason: j.open_reason ?? null, open_checked_at: j.open_checked_at ?? null }
+    if (!await closedByHand(j, !manual)) return
+    pushToast({ kind: 'undo', msg: manual ? `Reopened "${j.title}"` : `Marked "${j.title}" closed`, action: 'Undo', onAction: async () => { if (await closedByHand(j, manual)) patchLocal(j.id, prev) } })
+  }
+  const closeMenuItems = (j) => {
+    if (j.open_state !== 'closed') return [['Mark posting closed', '', () => markClosed(j)]]
+    if (j.open_reason === 'Closed by you') return [['Reopen posting', '', () => markClosed(j)]]
+    return []
+  }
   const opened = (j) => track('job_opened', { link_kind: j?.link_kind || 'none' })
   const applyJob = async (j) => {
     const ps = j.status, pv = j.saved
@@ -1449,7 +1466,7 @@ export default function V2JobFeed() {
                         <>
                           <div onClick={() => setRowMenu(null)} style={{ position: 'fixed', inset: 0, zIndex: 59 }} />
                           <Menu ariaLabel="Job actions" style={{ position: 'fixed', left: rowMenu.left, top: rowMenu.top, bottom: rowMenu.bottom, zIndex: 60, width: 228 }}>
-                            {[['Mark applied', 'a', () => applyJob(j)], ['Tailor résumé', 't', () => setPicker({ mode: 'tailor', jobs: [j] })], ['Rescore', 'r', () => openRescore(j)], [__DEMO__ ? 'Open posting ↗ · original may have expired' : 'Open posting ↗', 'e', () => openPosting(openLink(j), { tracking: j.link_tracking, toast: pushToast, cleared: atsReadyRef.current === openLink(j) })]].map(([label, key, act]) => (
+                            {[['Mark applied', 'a', () => applyJob(j)], ...closeMenuItems(j), ['Tailor résumé', 't', () => setPicker({ mode: 'tailor', jobs: [j] })], ['Rescore', 'r', () => openRescore(j)], [__DEMO__ ? 'Open posting ↗ · original may have expired' : 'Open posting ↗', 'e', () => openPosting(openLink(j), { tracking: j.link_tracking, toast: pushToast, cleared: atsReadyRef.current === openLink(j) })]].map(([label, key, act]) => (
                               <MenuItem key={label} hint={key} hintMono onClick={() => { setRowMenu(null); act() }}
                                 style={label === 'Tailor résumé' ? { fontWeight: 600 } : undefined}>{label}</MenuItem>
                             ))}
@@ -1557,6 +1574,7 @@ export default function V2JobFeed() {
                               // run against the copy this one is about to write
                               ...(d.tailored_resume_id && !dAct.tailoring ? [['✦ Re-tailor résumé', 't', () => setPicker({ mode: 'tailor', jobs: [d] }), true]] : []),
                               ['Mark applied', 'a', () => applyJob(d)],
+                              ...closeMenuItems(d),
                               ['Rescore', 'r', () => openRescore(d)],
                               ['Cover letter ↗', 'c', () => navigate(`/cover-letters?job=${d.id}`)],
                               ['Copy résumé with tracked links', '', () => setPicker({ mode: 'copy', jobs: [d] })],

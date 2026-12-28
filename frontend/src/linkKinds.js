@@ -19,9 +19,11 @@ export const linkTag = (job) => {
 }
 
 // { text, title } when the last check found the posting closed, else null (open, unknown, unchecked).
-export const closedTag = (job) => (job?.open_state === 'closed'
-  ? { text: 'Closed posting', title: `Looks closed: ${job.open_reason || 'the posting is gone'} · checked ${ago(job.open_checked_at)} · click to check again` }
-  : null)
+export const closedTag = (job) => {
+  if (job?.open_state !== 'closed') return null
+  if (job.open_reason === 'Closed by you') return { text: 'Closed posting', title: 'Closed by you · reopen it from the ⋯ menu' }
+  return { text: 'Closed posting', title: `Looks closed: ${job.open_reason || 'the posting is gone'} · checked ${ago(job.open_checked_at)} · click to check again` }
+}
 
 // The employer's link when the job has one (`link`), else its own link.
 export const openLink = (job) => (job && (job.link || job.url)) || ''

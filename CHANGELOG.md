@@ -8,6 +8,9 @@ Releases are named major.minor ("3.0"); tags before 3.0 carry a `.0` patch (`v2.
 
 ## [Unreleased]
 
+### Added
+- **Mark a posting closed by hand:** the ⋯ menu in the feed (row and open job) has **Mark posting closed**, and **Reopen posting** for a posting you closed. A job you mark keeps its status and stays in the feed with the red **Closed posting** mark (hover: "Closed by you"); the **Posting** filter counts it as closed. A manual mark is not re-checked and is not changed by the LinkedIn lookup or the company scrape. Reopen clears only your own mark, not one a check found.
+
 ### Changed
 - **Job link source controls:** source parameters can be removed from outbound links, while functional parameters such as the posting id and `gh_jid` remain. The stored URL retains its parameters for deduplication. Identifiable referrals are preserved by default; opaque codes cannot reliably be classified, so **Open link…** also offers the original link and accepts a pasted referral link. The API returns cleaned `url` and `apply_url`, a default `link`, available `link_options`, and source tags for the extension. Source attribution is controlled by the employer's system and is not guaranteed. Needs the backend restarted and the frontend rebuilt (`docker compose up -d --build --no-deps frontend`).
 - **Referral links are kept:** a link that carries a referral (Comeet's `coref`, `referral`, `referrer`, or a parameter whose value says referral) opens as it was saved, so the referral still reaches the employer. Open never strips it, and the ATS cookie clear is skipped for such a job, with a notice. Removing a referral is a deliberate choice (**Open link…** in the job's ⋯ menu), and it asks first. The API's `link` is the default link; `link_options` lists the saved, cleaned and employer links, each with `strips_referral`. The default for a job with a verified employer page and no referral is unchanged.
