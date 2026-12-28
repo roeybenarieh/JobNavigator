@@ -46,6 +46,37 @@ beforeEach(() => { vi.clearAllMocks() })
 afterEach(() => cleanup())
 
 describe('Settings › Models', () => {
+  it('offers tests for configured subscription providers only', async () => {
+    mockApi({ ...BASE, llm_provider: 'codex_cli', llm_model: 'codex-model',
+      cv_tailor_llm_provider: 'claude_code', cv_tailor_llm_model: 'claude-model' })
+    await renderSettings('Test Codex CLI connection')
+    expect(screen.getByRole('button', { name: 'Test Claude Code connection' })).toBeTruthy()
+    expect(screen.getAllByText(/may use subscription quota/i)).toHaveLength(2)
+  })
+
+  it('does not offer subscription tests for unrelated providers', async () => {
+    mockApi(BASE)
+    await renderSettings('LM Studio address')
+    expect(screen.queryByLabelText('Test Codex CLI connection')).toBeNull()
+    expect(screen.queryByLabelText('Test Claude Code connection')).toBeNull()
+  })
+
+  it('lets a member test an inherited provider without unlocking model settings', async () => {
+    api.get.mockImplementation((path) => Promise.resolve({ data: {
+      '/auth/me': { account: MEMBER, accounts_count: 2, owner_has_pin: true },
+      '/accounts': { accounts: [OWNER, { ...MEMBER, is_self: true }], max_accounts: 5, self_id: 'm1' },
+      '/settings/sections': [{ id: 'models', scope: 'policy', mode: 'inherit', keys: ['llm_provider', 'claude_code_oauth_token'] }],
+      '/resumes': [],
+      '/settings': { ...BASE, llm_provider: 'claude_code', llm_model: 'owner-model' },
+    }[path] ?? {} }))
+    api.post.mockResolvedValue({ data: { ok: true, slot: 'Primary', model: 'owner-model', message: 'Connection successful.' } })
+    await renderSettings('Test Claude Code connection')
+    const button = screen.getByRole('button', { name: 'Test Claude Code connection' })
+    expect(button.closest('[data-locked="true"]')).toBeNull()
+    fireEvent.click(button)
+    expect(await screen.findByText(/Connection successful.*owner-model/)).toBeTruthy()
+  })
+
   it('switching an override off clears its provider, model and effort, and keeps the provider key', async () => {
     mockApi({ ...BASE, autofill_llm_provider: 'openai', autofill_llm_model: 'gpt-5', openai_api_key: '••••••' })
     await renderSettings('Autofill — override the Primary model')

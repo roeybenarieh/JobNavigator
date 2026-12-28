@@ -7,8 +7,8 @@ MARKER, so a leak shows up in list endpoints too.
 
 The routes come from `app.routes`, so a route added later is tested automatically. For
 each (method, route):
-  * path parameters get B's id of the matching model (PARAM_MODELS); an unknown parameter
-    fails the case as "unmapped" instead of passing silently;
+  * path parameters get B's id of the matching model (PARAM_MODELS), or an explicit
+    non-resource value (STATIC_PATH_PARAMS); an unknown parameter fails as "unmapped";
   * mapped query parameters and id-like body fields get B's ids as well, and dict / model
     bodies also carry plausible write fields, so an unscoped write really writes;
   * the response (body and Location header) must not contain MARKER, nor any B id that
@@ -44,7 +44,7 @@ from pydantic import BaseModel
 
 from backend.accounts.context import unscoped, use_account
 from backend.tests.mt_leak_allowlist import ALLOWLIST
-from backend.tests.r4_support import _clear_running_state, _no_outbound, account_token, client  # noqa: F401 (fixtures)
+from backend.tests.r4_support import _clear_running_state, _no_outbound, account_token, client, set_setting  # noqa: F401 (fixtures)
 
 MARKER = "ZZB-LEAK-7Q3X"          # in every text field of B's rows
 A_TEXT = "a-own-row"               # A's rows: no marker
@@ -85,6 +85,8 @@ PARAM_MODELS = {
     "tracer_link_id": "tracer_link",
     "persona_id": "persona",
 }
+# Non-resource path parameters still need a real value, so the route actually runs.
+STATIC_PATH_PARAMS = {("/api/llm/providers/{provider}/check", "provider"): "codex_cli"}
 PLURAL_PARAMS = {"job_ids": "job", "resume_ids": "resume", "company_ids": "company",
                  "search_ids": "search", "app_ids": "application",
                  "selected_resume_ids": "resume"}
@@ -387,6 +389,8 @@ def _build_request(route, b):
     for p in route.dependant.path_params:
         if p.name in PARAM_MODELS:
             path_values[p.name] = _b_value(PARAM_MODELS[p.name], b)
+        elif (route.path, p.name) in STATIC_PATH_PARAMS:
+            path_values[p.name] = STATIC_PATH_PARAMS[(route.path, p.name)]
         else:
             unmapped.append(p.name)
             path_values[p.name] = "unmapped"
@@ -561,6 +565,16 @@ def test_route_does_not_leak_b(method, path, direction, client, test_db, account
     a_ids, b = _ids(), _ids()
     _seed(test_db, a_id, a_ids, A_TEXT, A_TOKEN, persona_id=1)
 
+    if (method, path) == ("POST", "/api/llm/providers/{provider}/check"):
+        # Exercise a successful check in both directions, with distinct saved model names.
+        from backend.models.db import SectionPolicy, Setting
+        set_setting(test_db, "llm_provider", "codex_cli")
+        set_setting(test_db, "llm_model", A_TEXT if a_id == owner_id else MARKER)
+        test_db.add(SectionPolicy(account_id=member_id, section="models", mode="own"))
+        test_db.add(Setting(account_id=member_id, key="llm_provider", value="codex_cli"))
+        test_db.add(Setting(account_id=member_id, key="llm_model", value=A_TEXT if a_id == member_id else MARKER))
+        test_db.commit()
+
     url, query, body, unmapped = _build_request(route, b)
     if unmapped:
         pytest.fail(f"unmapped path parameter(s) {unmapped}: add them to PARAM_MODELS")
@@ -590,6 +604,9 @@ def test_route_does_not_leak_b(method, path, direction, client, test_db, account
         resp = call()
     finally:
         _clear_memory_b(b)
+
+    if (method, path) == ("POST", "/api/llm/providers/{provider}/check"):
+        assert resp.status_code == 200 and resp.json()["ok"], resp.text
 
     text = text_of(resp)
     if resp.status_code >= 500:
@@ -634,7 +651,8 @@ def test_every_account_owned_model_is_seeded(test_db, accounts):
 def test_every_path_parameter_is_mapped():
     unmapped = sorted({f"{m} {p}: {{{prm.name}}}" for m, p, r in _api_routes()
                        if (m, p) not in ALLOWLIST
-                       for prm in r.dependant.path_params if prm.name not in PARAM_MODELS})
+                       for prm in r.dependant.path_params
+                       if prm.name not in PARAM_MODELS and (p, prm.name) not in STATIC_PATH_PARAMS})
     assert not unmapped, f"unmapped path parameters (add to PARAM_MODELS): {unmapped}"
 
 

@@ -44,6 +44,79 @@ def retry_runners():
     coordinator.notify()
     return {"accepted": True}
 
+
+_CHECK_SLOTS = (
+    ("", "Primary"),
+    ("scoring", "Scoring"),
+    ("llm_fallback", "Scoring fallback"),
+    ("cv_tailor", "Tailoring"),
+    ("cover_letter", "Cover letters"),
+    ("autofill", "Autofill"),
+    ("email", "Email classification"),
+)
+_CHECK_PROVIDERS = {"codex_cli", "claude_code"}
+
+
+def _check_error(error):
+    """Classify failures without returning provider output, which can contain secrets."""
+    text = str(error).lower()
+    if any(word in text for word in ("usage limit", "rate limit", "quota", "too many requests", "429")):
+        return "quota", "The subscription usage limit was reached. Try again later."
+    if any(word in text for word in ("not logged in", "/login", "authenticate", "unauthorized", "invalid token",
+                                     "invalid api key", "rejected its token", "expired", "revoked", "401")):
+        return "authentication", "The subscription login or token was rejected. Check its login in Settings › Models."
+    if "outcome is unknown" in text:
+        return "unknown_outcome", "The result is unknown; the request may have used quota. Check the container before retrying."
+    if "timed out" in text or "timeout" in text:
+        return "timeout", "The provider request timed out. Check the provider container and try again."
+    if any(word in text for word in ("runner", "container", "connection to")):
+        return "runner", "The provider container is unavailable. Check Provider containers in Settings › Models."
+    if "model" in text and any(word in text for word in ("not found", "unknown", "unsupported", "not supported",
+                                                          "not available", "does not exist", "invalid", "not picked")):
+        return "model", "The saved model is unavailable or invalid. Check the model selection in Settings › Models."
+    return "unknown", "The provider request failed. Check the provider login, model and container, then try again."
+
+
+@router.post("/providers/{provider}/check")
+async def check_provider(provider: str):
+    """Make one subscription request using the caller's first saved matching model slot."""
+    if provider not in _CHECK_PROVIDERS:
+        raise HTTPException(400, "Provider checks support Codex CLI and Claude Code only.")
+    from backend.analyzer import llm_client
+
+    with SessionLocal() as db:
+        config = None
+        slot = ""
+        for feature, label in _CHECK_SLOTS:
+            if feature == "llm_fallback":
+                candidate = {
+                    "provider": get_setting(db, "llm_fallback_provider", ""),
+                    "model": get_setting(db, "llm_fallback_model", ""),
+                    "effort": get_setting(db, "llm_fallback_effort", ""),
+                }
+            else:
+                candidate = llm_client.resolve_llm_config(feature, db=db)
+            if candidate["provider"] == provider:
+                config, slot = candidate, label
+                break
+    if config is None:
+        raise HTTPException(400, "Select and save this provider in Settings › Models before testing it.")
+
+    result = {"provider": provider, "model": config["model"], "slot": slot}
+    try:
+        response = await llm_client._dispatch(
+            provider, config["model"], "", "Reply with OK.", "Reply briefly.", 64,
+            effort=config["effort"],
+        )
+        if not response.get("text", "").strip():
+            raise RuntimeError("Empty provider response")
+    except Exception as error:
+        code, message = _check_error(error)
+        logger.warning("Provider check failed: provider=%s code=%s", provider, code)
+        return {**result, "ok": False, "code": code, "message": message}
+    return {**result, "ok": True, "code": "ok", "message": "Connection successful."}
+
+
 _CACHE_TTL = 3600  # 1 hour
 _cache = {}  # provider, or (provider, key) for a keyed catalog -> {"at": float, "models": list}
 

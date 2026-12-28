@@ -16,6 +16,7 @@ import {
 } from './SettingsAccounts'
 import '../theme.css'
 import RunnerStatus from './RunnerStatus'
+import ProviderCheck from './ProviderCheck'
 import { loadDemo } from '../demoHooks'
 
 // QA F7 / R6-06: a locked row stays in the accessibility tree (read-only, aria-disabled);
@@ -214,6 +215,8 @@ function Toggle({ on, label, onPick, ariaLabel }) {
 // ── main ─────────────────────────────────────────────────────────────────────
 export default function Settings() {
   const [S, setS] = useState(null)            // settings map
+  const [saving, setSaving] = useState(0)
+  const [settingsRevision, setSettingsRevision] = useState(0)
   const [defaults, setDefaults] = useState({})
   const [resumes, setResumes] = useState([])
   const [personaAvailable, setPersonaAvailable] = useState(false)
@@ -428,6 +431,8 @@ export default function Settings() {
     // Never PATCH from a pane that never loaded — a blur would write a control's placeholder over the real stored value.
     if (!S) { flash('Settings are not loaded yet', true); return false }
     const prev = S[key]
+    setSaving((n) => n + 1)
+    setSettingsRevision((n) => n + 1)
     setS((p) => ({ ...p, [key]: value }))
     try {
       const { data } = await api.patch('/settings', { [key]: value })
@@ -446,6 +451,8 @@ export default function Settings() {
       flash(typeof detail === 'string' && detail ? detail
         : ([403, 409].includes(e?.response?.status) ? errorText(e, 'Could not save — try again') : 'Could not save — try again'), true)
       return false
+    } finally {
+      setSaving((n) => n - 1)
     }
   }, [S])
 
@@ -556,10 +563,16 @@ export default function Settings() {
           'claude_code_oauth_token', { secret: true, mono: true, w: '340px',
             info: 'Run claude setup-token once in a terminal signed in to your Claude subscription and paste the token it prints.' + usedLine('claude_code'),
             hide: () => !usedBy('claude_code').length || (member && sidx?.byId?.models?.mode !== 'own') }),
+        { kind: 'providerCheck', label: 'Claude Code connection', provider: 'claude_code', providerLabel: 'Claude Code',
+          help: 'Tests the first saved model using this provider. A real request may use subscription quota.',
+          hide: () => !usedBy('claude_code').length },
         // The other two subscription CLIs keep their login in a folder, not a token: show how to log in.
         { kind: 'note', label: 'Codex CLI login', help: 'No token to paste: Codex signs in once from a terminal.',
           info: 'Run the command below once; the login is kept for this account.' + usedLine('codex_cli'),
           text: 'docker compose exec backend python -m backend.scripts.cli_login codex "<account name>"', hide: () => !usedBy('codex_cli').length },
+        { kind: 'providerCheck', label: 'Codex CLI connection', provider: 'codex_cli', providerLabel: 'Codex CLI',
+          help: 'Tests the first saved model using this provider. A real request may use subscription quota.',
+          hide: () => !usedBy('codex_cli').length },
         { kind: 'note', label: 'Antigravity CLI login', help: 'No token to paste: Antigravity signs in once from a terminal.',
           info: 'Run the command below once; the login is kept for this account.' + usedLine('antigravity_cli'),
           text: 'docker compose exec backend python -m backend.scripts.cli_login agy "<account name>"', hide: () => !usedBy('antigravity_cli').length },
@@ -941,7 +954,7 @@ export default function Settings() {
                   // QA F5 (R6-02): the owner's addresses and secrets reach a member only as
                   // `_meta.set_by_owner` (the value is blanked); the row says so, read-only.
                   const r = member && r0.key && meta?.[r0.key]?.set_by_owner ? { ...r0, kind: 'ownerset', ownerName } : r0
-                  const row = <Row key={r.label} r={r} ctx={{ S, val, isOn, save, info, setInfo, ovr, setOvr, trig, runAction, setEditFor, setModelsOpen, modelsFor, effortsFor, li, setLi, flash, gmail, setGmail, ask, defaults, narrow }} />
+                  const row = <Row key={r.label} r={r} ctx={{ S, val, isOn, save, info, setInfo, ovr, setOvr, trig, runAction, setEditFor, setModelsOpen, modelsFor, effortsFor, li, setLi, flash, gmail, setGmail, ask, defaults, narrow, saving, settingsRevision, accountId: me?.id }} />
                   const demo = !!S._demo && id !== 'appearance'   // the demo build's read-only settings; Display stays live (the demo answers the zoom switch's write itself)
                   if (!member && !meErr && !demo) return row
                   // MT-14: a row the member cannot edit shows its (owner's) value, dimmed and
@@ -1002,7 +1015,7 @@ export default function Settings() {
 
 // ── one settings row ─────────────────────────────────────────────────────────
 function Row({ r, ctx }) {
-  const { val, isOn, save, info, setInfo, ovr, setOvr, trig, runAction, setEditFor, setModelsOpen, modelsFor, effortsFor, li, setLi, flash, gmail, setGmail, ask, S, narrow } = ctx
+  const { val, isOn, save, info, setInfo, ovr, setOvr, trig, runAction, setEditFor, setModelsOpen, modelsFor, effortsFor, li, setLi, flash, gmail, setGmail, ask, S, narrow, saving, settingsRevision, accountId } = ctx
   const infoOpen = r.info && info === r.label
   // An effort is a per-provider value: one the new provider lacks is cleared (the backend would drop it anyway).
   const pickProvider = async (pKey, eKey, v) => {
@@ -1120,6 +1133,8 @@ function Row({ r, ctx }) {
         return <Mono style={{ fontSize: 11.5, userSelect: 'all', overflowWrap: 'anywhere' }}>{r.text}</Mono>
       case 'runners':
         return <RunnerStatus accountId={r.accountId} isOwner={r.isOwner} />
+      case 'providerCheck':
+        return <ProviderCheck provider={r.provider} label={r.providerLabel} accountId={accountId} revision={settingsRevision} saving={saving > 0} />
       case 'apikey':
         return <ApiKeyRow value={val('dashboard_api_key')} save={save} flash={flash} />
       case 'telemetry':
