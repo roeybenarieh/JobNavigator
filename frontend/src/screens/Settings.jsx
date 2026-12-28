@@ -539,6 +539,10 @@ export default function Settings() {
     // the (i) line that says why a provider row is showing: which model settings below use it
     const usedLine = (prov) => { const s = usedBy(prov); return s.length ? ` Model settings using ${(PROVIDER_LABEL[prov] || prov).replace(/\s*\(.*\)$/, '')}: ${s.join(', ')}.` : '' }
     const primaryProv = val('llm_provider', 'claude_api')
+    // Use only UUIDs in a shell command; fall back to the existing account-name placeholder.
+    const codexAccount = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(me?.id || '')
+      ? me.id : '"<account name>"'
+    const codexLogin = `docker compose exec backend python -m backend.scripts.cli_login codex ${codexAccount}`
     return [
       ...people,
       // Appearance and Theme live in this browser's localStorage (theme.js): no `key`, never PATCH /settings.
@@ -567,9 +571,12 @@ export default function Settings() {
           help: 'Tests the first saved model using this provider. A real request may use subscription quota.',
           hide: () => !usedBy('claude_code').length },
         // The other two subscription CLIs keep their login in a folder, not a token: show how to log in.
-        { kind: 'note', label: 'Codex CLI login', help: 'No token to paste: Codex signs in once from a terminal.',
-          info: 'Run the command below once; the login is kept for this account.' + usedLine('codex_cli'),
-          text: 'docker compose exec backend python -m backend.scripts.cli_login codex "<account name>"', hide: () => !usedBy('codex_cli').length },
+        { kind: 'note', label: 'Codex CLI login · Device code', help: 'Enter a one-time code. Starting a login clears the existing Codex login.',
+          info: 'Run the command in a terminal, then follow the printed login command and enter the device code in your browser.' + usedLine('codex_cli'),
+          text: codexLogin, hide: () => !usedBy('codex_cli').length },
+        { kind: 'note', label: 'Codex CLI login · Browser', help: 'Open the printed link on this machine. Starting a login clears the existing Codex login.',
+          info: 'Run the command in a terminal, then run the printed browser-login command and open its URL. Remote browsers need an SSH tunnel; see the CLI runners guide.' + usedLine('codex_cli'),
+          text: `${codexLogin} --method browser`, hide: () => !usedBy('codex_cli').length },
         { kind: 'providerCheck', label: 'Codex CLI connection', provider: 'codex_cli', providerLabel: 'Codex CLI',
           help: 'Tests the first saved model using this provider. A real request may use subscription quota.',
           hide: () => !usedBy('codex_cli').length },
@@ -788,7 +795,7 @@ export default function Settings() {
       ]],
     ]
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [S, resumes, personaAvailable, letterTemplates, resumeTemplates, trig, li, multi, isOwner, hasMe, sidx, gmail, effective])
+  }, [S, resumes, personaAvailable, letterTemplates, resumeTemplates, trig, li, multi, isOwner, hasMe, me?.id, sidx, gmail, effective])
 
   // The rail's account menu lands here: `#accounts` (Manage accounts) scrolls to the
   // Accounts / Your account section, `#add-account` also opens the Add dialog. The hash is

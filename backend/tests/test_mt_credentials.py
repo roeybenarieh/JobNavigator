@@ -356,6 +356,7 @@ async def test_codex_member_not_logged_in_names_its_own_login_command(test_db, a
             await L._call_codex_cli("p", "s", "", 10)
     home = str(cli_roots / "codex" / "accounts" / str(b))
     assert f"-e CODEX_HOME={home} codex-runner codex login --device-auth" in str(e.value)
+    assert "browser" in str(e.value).lower()
     assert len(calls) == 1
 
 
@@ -510,6 +511,37 @@ def test_cli_login_owner_uses_the_default_homes_and_warns_inherit(test_db, accou
     assert "inherits the owner's" in capsys.readouterr().out
     assert cli_login.main(["codex", "Nobody"]) == 1
     assert cli_login.main(["gemini", "Partner"]) == 2
+
+
+def test_cli_login_browser_uses_the_selected_accounts_codex_home(test_db, accounts, cli_roots, capsys):
+    from backend.scripts import cli_login
+    owner, member = accounts
+    _models_own(test_db, member)
+    assert cli_login.main(["codex", str(owner), "--method", "browser"]) == 0
+    owner_output = capsys.readouterr().out
+    assert "codex-browser-login" in owner_output
+    assert "127.0.0.1:1455:1456" in owner_output
+    assert "127.0.0.1:1457:1458" in owner_output
+    assert "CODEX_HOME=" not in owner_output
+    assert "existing" in owner_output.lower()
+
+    assert cli_login.main(["codex", str(member), "--method", "browser"]) == 0
+    member_output = capsys.readouterr().out
+    assert f"-e CODEX_HOME={cli_roots / 'codex' / 'accounts' / str(member)}" in member_output
+    assert "codex-browser-login" in member_output
+    assert "--device-auth" not in member_output
+
+
+def test_cli_login_browser_warns_when_member_inherits(test_db, accounts, cli_roots, capsys):
+    from backend.scripts import cli_login
+    assert cli_login.main(["codex", "Partner", "--method", "browser"]) == 0
+    assert "inherits the owner's" in capsys.readouterr().out
+
+
+def test_cli_login_rejects_browser_method_for_other_providers(test_db, accounts, cli_roots, capsys):
+    from backend.scripts import cli_login
+    assert cli_login.main(["agy", "Partner", "--method", "browser"]) == 2
+    assert "codex" in capsys.readouterr().err.lower()
 
 
 # ── /api/llm/models: the catalog cache is per key ────────────────────────────

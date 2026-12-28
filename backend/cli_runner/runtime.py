@@ -114,7 +114,8 @@ async def _call_claude_code(prompt: str, system: str, model: str, max_tokens: in
 # still needed there, and across accounts it doubles as a CPU cap for the CLI processes; one
 # account's backlog delaying another's CLI calls is accepted for a household install.
 _codex_gate = asyncio.Semaphore(2)
-_CODEX_LOGIN_HINT = "run `docker compose run --rm codex-runner codex login --device-auth`"
+_CODEX_BROWSER_HINT = "or choose browser login in Settings › Models"
+_CODEX_LOGIN_HINT = f"run `docker compose run --rm codex-runner codex login --device-auth` {_CODEX_BROWSER_HINT}"
 _QUOTA_RE = re.compile(r"usage limit|rate limit|quota|too many requests|\b429\b", re.I)
 # agy refreshes one shared OAuth token file (per account home), so hold the same limit codex
 # gets; process-wide on purpose, see R5-12 above.
@@ -195,7 +196,8 @@ async def _call_codex_cli(prompt: str, system: str, model: str, max_tokens: int,
         home = codex_home(account)
         os.makedirs(home, exist_ok=True)
         env["CODEX_HOME"] = home
-        login_hint = f"run `docker compose run --rm -it -e CODEX_HOME={home} codex-runner codex login --device-auth`"
+        login_hint = (f"run `docker compose run --rm -it -e CODEX_HOME={home} "
+                      f"codex-runner codex login --device-auth` {_CODEX_BROWSER_HINT}")
     async with _codex_gate:
         # `codex exec` without a login retries for ~15 s and then prints a 401 storm; the status
         # check answers in milliseconds and names the fix

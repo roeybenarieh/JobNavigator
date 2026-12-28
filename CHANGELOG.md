@@ -9,6 +9,7 @@ Releases are named major.minor ("3.0"); tags before 3.0 carry a `.0` patch (`v2.
 ## [Unreleased]
 
 ### Added
+- **Codex browser login:** Settings › Models now offers browser sign-in alongside the existing device-code method. Both use the current account's existing Codex login volume; see [CLI runners](docs/CLI-RUNNERS.md#codex-browser-login) for remote access and the reauthentication warning. Requires an updated Codex runner image and frontend.
 - **Test subscription providers:** Settings › Models can send a small test request to a configured Codex CLI or Claude Code subscription, using the current account's saved model and login. The result names the tested slot and model, never falls back to another provider, and may use subscription quota. Needs the backend restarted and the frontend rebuilt.
 - **Mark a posting closed by hand:** the ⋯ menu in the feed (row and open job) has **Mark posting closed**, and **Reopen posting** for a posting you closed. A job you mark keeps its status and stays in the feed with the red **Closed posting** mark (hover: "Closed by you"); the **Posting** filter counts it as closed. A manual mark is not re-checked and is not changed by the LinkedIn lookup or the company scrape. Reopen clears only your own mark, not one a check found.
 

@@ -109,6 +109,19 @@ services:
       - codex_auth:/root/.codex
       - runner_control:/run/jobnavigator-runner:ro
 
+  # One-off browser login: shares only Codex's auth volume, never the runner network.
+  # `compose up` must not start a login (Codex clears the existing login first).
+  codex-browser-login:
+    image: ghcr.io/vesaias/jobnavigator-codex-runner:${JN_IMAGE_TAG:-latest}
+    profiles: [codex-login]
+    init: true
+    networks: [codex-login]
+    volumes:
+      - codex_auth:/root/.codex
+    logging:
+      driver: none
+    command: ["python", "-c", "print('Use the Codex browser login command from Settings.')"]
+
   claude-runner:
     <<: *cli-runner
     image: ghcr.io/vesaias/jobnavigator-claude-runner:${JN_IMAGE_TAG:-latest}
@@ -179,3 +192,4 @@ volumes:
 
 networks:
   llm:
+  codex-login:

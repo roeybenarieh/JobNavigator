@@ -73,8 +73,9 @@ async def test_codex_cli_runs_ephemeral_read_only_and_parses_jsonl(monkeypatch):
 @pytest.mark.asyncio
 async def test_codex_cli_not_logged_in_fails_fast_without_running_exec(monkeypatch):
     calls = _install(monkeypatch, FakeProcess(), login_rc=1)
-    with pytest.raises(NonRetryableLLMError, match="not logged in.*codex login --device-auth"):
+    with pytest.raises(NonRetryableLLMError, match="not logged in.*codex login --device-auth") as exc:
         await llm_client._call_codex_cli("prompt", "system", "", 10)
+    assert "browser" in str(exc.value).lower()
     assert all(c[0][:3] == ("codex", "login", "status") for c in calls)
 
 

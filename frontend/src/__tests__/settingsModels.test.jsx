@@ -54,11 +54,39 @@ describe('Settings › Models', () => {
     expect(screen.getAllByText(/may use subscription quota/i)).toHaveLength(2)
   })
 
+  it('offers device-code and browser commands for the current Codex account', async () => {
+    const account = { ...OWNER, id: '12345678-1234-4234-8234-123456789abc' }
+    mockApi({ ...BASE, llm_provider: 'codex_cli', llm_model: 'codex-model' })
+    const existingGet = api.get.getMockImplementation()
+    api.get.mockImplementation((path) => path === '/auth/me'
+      ? Promise.resolve({ data: { account, accounts_count: 1, owner_has_pin: false } })
+      : existingGet(path))
+    await renderSettings('Test Codex CLI connection')
+    expect(screen.getByText('Codex CLI login · Device code')).toBeTruthy()
+    expect(screen.getByText('Codex CLI login · Browser')).toBeTruthy()
+    expect(screen.getByText(/cli_login codex 12345678-1234-4234-8234-123456789abc$/)).toBeTruthy()
+    expect(screen.getByText(/cli_login codex 12345678-1234-4234-8234-123456789abc --method browser$/)).toBeTruthy()
+    expect(screen.getAllByText(/clears the existing.*login/i).length).toBeGreaterThan(0)
+  })
+
+  it('does not interpolate a non-UUID account identifier into shell commands', async () => {
+    const account = { ...OWNER, id: 'bad;touch /tmp/unsafe' }
+    mockApi({ ...BASE, llm_provider: 'codex_cli', llm_model: 'codex-model' })
+    const existingGet = api.get.getMockImplementation()
+    api.get.mockImplementation((path) => path === '/auth/me'
+      ? Promise.resolve({ data: { account, accounts_count: 1, owner_has_pin: false } })
+      : existingGet(path))
+    await renderSettings('Test Codex CLI connection')
+    expect(screen.getByText(/cli_login codex "<account name>" --method browser$/)).toBeTruthy()
+    expect(screen.queryByText(/bad;touch/)).toBeNull()
+  })
+
   it('does not offer subscription tests for unrelated providers', async () => {
     mockApi(BASE)
     await renderSettings('LM Studio address')
     expect(screen.queryByLabelText('Test Codex CLI connection')).toBeNull()
     expect(screen.queryByLabelText('Test Claude Code connection')).toBeNull()
+    expect(screen.queryByText('Codex CLI login · Browser')).toBeNull()
   })
 
   it('lets a member test an inherited provider without unlocking model settings', async () => {

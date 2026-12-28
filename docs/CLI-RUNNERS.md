@@ -117,6 +117,43 @@ setting. CLI environments contain runtime/proxy settings and the selected login
 only. Claude tools are disabled, Codex uses an empty read-only workspace, and
 Antigravity denies tools and deletes per-call transcripts.
 
+## Codex browser login
+
+Settings › Models offers **Device code** (the existing default) and **Browser**.
+For either method, run the displayed account-specific helper in a terminal, then
+run the command it prints. For browser login, open the URL Codex prints on the
+machine running Docker and complete sign-in there. A member whose Models section
+inherits the owner continues to use the owner's login; the member's own login is
+used only when that section is set to Own.
+
+To request the browser command directly, run:
+
+```sh
+docker compose exec backend python -m backend.scripts.cli_login codex "<account name>" --method browser
+```
+
+The temporary login container shares the existing `codex_auth` volume, but not
+the runner's network. It forwards Codex's local callback through host-loopback
+ports 1455 and 1457 only while the command runs. If either port is in use, stop
+the other listener or use device-code login instead. No credentials or callback
+URLs are stored in container logs. Keep the printed authorization URL private.
+
+If Docker runs on a remote host, create an SSH tunnel from the machine with the
+browser before starting the browser-login command on the remote host:
+
+```sh
+ssh -L 1455:localhost:1455 -L 1457:localhost:1457 user@remote-host
+```
+
+Then open the printed URL on the machine running SSH. Device-code login remains
+the simpler option for headless machines. For a source build, rebuild the Codex
+runner image after updating so it includes the callback forwarder:
+`docker compose build codex-runner`.
+
+**Warning:** starting either Codex login clears the existing login before the new
+one finishes. Pause active Codex work first; if sign-in is interrupted or fails,
+you may need to sign in again.
+
 ## Errors and manual fallback
 
 Failed downloads (unpublished tag, registry/network failure, full disk) and

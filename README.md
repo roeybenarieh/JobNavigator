@@ -150,7 +150,7 @@ Any API key goes straight into Settings › AI, once per provider: every model s
 | Subscription | Once after the containers start |
 |---|---|
 | Claude Pro / Max | `docker compose run --rm -it claude-runner claude setup-token`, put the printed token in `.env` as `CLAUDE_CODE_OAUTH_TOKEN`, then `docker compose up -d backend` |
-| ChatGPT | `docker compose run --rm -it codex-runner codex login --device-auth` (check with `codex login status`; the login lives in the `codex_auth` volume) |
+| ChatGPT | Device code: `docker compose run --rm -it codex-runner codex login --device-auth`. For browser sign-in, use the account-specific command in Settings › Models or see [CLI runners](docs/CLI-RUNNERS.md#codex-browser-login). The login lives in the `codex_auth` volume. |
 | Google Antigravity | `docker compose run --rm -it antigravity-runner agy` — the container has no browser, so the CLI prints a URL and asks for the code it shows (the login lives in the `antigravity_auth` volume) |
 | OpenCode Go | nothing: paste the Go API key under Settings › AI |
 

@@ -3,6 +3,7 @@
 Run inside the backend container (it reads the accounts table):
 
     docker compose exec backend python -m backend.scripts.cli_login codex "Partner"
+    docker compose exec backend python -m backend.scripts.cli_login codex "Partner" --method browser
     docker compose exec backend python -m backend.scripts.cli_login agy <account id>
     docker compose exec backend python -m backend.scripts.cli_login claude Owner
 
@@ -12,6 +13,7 @@ an id. It prints the `docker compose run --rm -it <runner> …` command to run o
 - codex / agy: the owner logs into the default home (~/.codex, ~/.gemini); a member gets
   its own (`CODEX_HOME=~/.codex/accounts/<id>`, agy `HOME=~/.gemini/accounts/<id>`), which
   is used only while its Models section is set to Own (Settings › Accounts policies).
+- codex defaults to device-code login; --method browser uses Codex's browser login instead.
 - claude: `claude setup-token` prints a token; paste it into Settings › Models ›
   Claude Code token (a member: with its own Models section). The owner may keep it in .env
   as CLAUDE_CODE_OAUTH_TOKEN instead.
@@ -20,6 +22,7 @@ Nothing is logged in here; the per-account directory is created so the command w
 """
 import argparse
 import os
+import shlex
 import sys
 import uuid
 
@@ -41,7 +44,8 @@ def find_account(db, ref: str):
     return matches[0] if len(matches) == 1 else None
 
 
-def login_lines(provider: str, account, own_logins: bool, make_dirs: bool = True) -> list:
+def login_lines(provider: str, account, own_logins: bool, make_dirs: bool = True,
+                method: str = "device") -> list:
     """The lines to print for `account` (an Account row). `own_logins`: a member whose
     Models section is Own (the per-account home is in use)."""
     from backend.accounts import credentials as C
@@ -56,15 +60,22 @@ def login_lines(provider: str, account, own_logins: bool, make_dirs: bool = True
             lines.append(f"# Switch to {account.name}, then paste the printed token into "
                          "Settings › Models › Claude Code token.")
     elif provider == "codex":
-        if is_owner:
-            lines.append("docker compose run --rm -it codex-runner codex login --device-auth")
-            lines.append("docker compose run --rm codex-runner codex login status")
-        else:
+        env = ""
+        if not is_owner:
             home = C.codex_home(account.id)
             if make_dirs:
                 os.makedirs(home, exist_ok=True)
-            lines.append(f"docker compose run --rm -it -e CODEX_HOME={home} codex-runner codex login --device-auth")
-            lines.append(f"docker compose run --rm -e CODEX_HOME={home} codex-runner codex login status")
+            env = f"-e CODEX_HOME={shlex.quote(home)} "
+        if method == "browser":
+            lines.append("docker compose run --rm -it "
+                         "-p 127.0.0.1:1455:1456 -p 127.0.0.1:1457:1458 "
+                         f"{env}codex-browser-login python -m backend.cli_runner.browser_login")
+            lines.append("# Open the URL printed by Codex in a browser on this machine.")
+        else:
+            lines.append(f"docker compose run --rm -it {env}codex-runner codex login --device-auth")
+        lines.append(f"docker compose run --rm {env}codex-runner codex login status")
+        lines.append("# Warning: starting a login clears the existing Codex login; "
+                     "if interrupted, you may need to sign in again.")
     elif provider == "agy":
         if is_owner:
             lines.append("docker compose run --rm -it antigravity-runner agy")
@@ -84,10 +95,15 @@ def main(argv=None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     parser.add_argument("provider", help="codex | agy | claude")
     parser.add_argument("account", help="account name or id")
+    parser.add_argument("--method", choices=("device", "browser"), default=None,
+                        help="Codex login method (default: device)")
     args = parser.parse_args(argv)
     provider = PROVIDERS.get(args.provider.strip().lower())
     if provider is None:
         print(f"Unknown provider {args.provider!r}; use codex, agy or claude.", file=sys.stderr)
+        return 2
+    if args.method is not None and provider != "codex":
+        print("--method applies only to Codex.", file=sys.stderr)
         return 2
     from backend.accounts.credentials import uses_own_logins
     from backend.models.db import SessionLocal
@@ -98,7 +114,7 @@ def main(argv=None) -> int:
             print(f"No single account named or with id {args.account!r}.", file=sys.stderr)
             return 1
         own = account.role != "owner" and uses_own_logins(db, account.id)
-        for line in login_lines(provider, account, own):
+        for line in login_lines(provider, account, own, method=args.method or "device"):
             print(line)
     finally:
         db.close()
