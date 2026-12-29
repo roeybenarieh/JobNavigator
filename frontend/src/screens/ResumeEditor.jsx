@@ -115,6 +115,7 @@ export default function ResumeEditor() {
   const [tailorChain, setTailorChain] = useState('light')   // 'light' | 'full' | null
   const saveTimer = useRef(null)
   const pdfTimer = useRef(null)
+  const pdfFrame = useRef(null)
   const pendingRef = useRef([])   // [{baseId, jobId, company, since}]
 
   const isCopy = doc && !doc.is_base
@@ -466,6 +467,11 @@ export default function ResumeEditor() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [data, template, format, doc, id, pdfNonce])
   useEffect(() => () => { if (pdfUrl) URL.revokeObjectURL(pdfUrl) }, [pdfUrl])
+  // Swaps the frame's document in place: a new src would add a history entry on every edit, so Back needed a click per edit.
+  useEffect(() => {
+    const w = pdfFrame.current?.contentWindow
+    if (w && pdfUrl) w.location.replace(`${pdfUrl}#view=FitH`)
+  }, [pdfUrl])
 
   // apply the decline-based review: declined modified/added → revert to base; kept
   // suggested bullets → append; then clear all suggested_bullets. One save.
@@ -705,7 +711,7 @@ export default function ResumeEditor() {
             <DownloadMenu id={id} template={template} format={format} beforeDownload={flushSave} onError={(msg) => pushToast({ kind: 'error', msg })} />
           </HeaderRow>
           <Surface radius="none" style={{ flex: 1, minHeight: 0, position: 'relative' }}>
-            {pdfUrl && <iframe title="pdf" src={`${pdfUrl}#view=FitH`} style={{ width: '100%', height: '100%', border: 'none' }} />}
+            {pdfUrl && <iframe ref={pdfFrame} title="pdf" style={{ width: '100%', height: '100%', border: 'none' }} />}
             {pdfErr && !pdfUrl && (
               <div style={{ position: 'absolute', inset: 0, display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: 9, color: 'var(--muted)', fontSize: 12.5 }}>
                 <span>Preview failed — the PDF could not be rendered.</span>
