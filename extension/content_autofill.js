@@ -34,7 +34,7 @@
     if (el.tagName === 'INPUT' && (el.type || 'text').toLowerCase() === 'text') {
       const noLimit = !(el.maxLength > 0) || el.maxLength > 200;
       const q = questionFor(el).trim();
-      return noLimit && q.endsWith('?');
+      return noLimit && (q.endsWith('?') || /^(briefly\s+)?(tell us|describe|explain|why|what|how|share|list|provide|please)\b/i.test(q));
     }
     return false;
   };
