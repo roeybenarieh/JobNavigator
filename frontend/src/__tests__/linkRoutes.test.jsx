@@ -23,6 +23,12 @@ describe('routes', () => {
     expect(routeWhere('not a link')).toBe('not a link')
   })
 
+  it('distinguishes a Goozali source listing from the employer route', () => {
+    const job = { source: 'goozali' }
+    expect(routeCopy({ key: 'saved' }, job).label).toBe('Goozali source listing')
+    expect(routeCopy({ key: 'employer' }, job).label).toBe('Employer’s career site')
+  })
+
   it('warns by naming the referral parameter it removes', () => {
     const warning = routeWarning({ referral: ['coref'] })
     expect(warning).toContain('coref')

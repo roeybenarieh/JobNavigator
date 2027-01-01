@@ -29,7 +29,7 @@ export default function LinkRouteDialog({ job, onOpen, onClose }) {
   return (
     <ChoiceModal width={520} title="Open this posting" sub={sub} cancel="Close" onClose={onClose} bodyGap={10}>
       {options.map((option) => {
-        const copy = routeCopy(option)
+        const copy = routeCopy(option, job)
         return (
           <Band key={option.key} onClick={() => choose(option)} title={routeWhere(option.url)} ariaLabel={copy.label}>
             <div style={{ display: 'flex', flexDirection: 'column', gap: 3 }}>

@@ -12,8 +12,11 @@ export const LINK_KINDS = [
 export const linkKindParam = (picked) =>
   LINK_KINDS.filter((k) => (picked || []).includes(k.key)).flatMap((k) => k.kinds).join(',')
 
+export const sourceListingOnly = (job) => job?.source === 'goozali' && !job.apply_url
+
 // { text, title } for a job with only a board link, else null.
 export const linkTag = (job) => {
+  if (sourceListingOnly(job)) return { text: 'Source listing only', title: 'Found on Goozali. No employer application link is saved.' }
   const k = LINK_KINDS.find((x) => x.kinds.includes(job?.link_kind))
   return k && k.title ? { text: k.label, title: k.title } : null
 }

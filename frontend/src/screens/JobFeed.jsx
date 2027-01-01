@@ -4,7 +4,7 @@ import api from '../api'
 import { useToasts, ToastStack } from '../Toast'
 import ConfirmDialog from '../ConfirmDialog'
 import { useEscape, useSettled, useSingleOpen, useWarm, NBSP, DASH } from '../hooks'
-import { LINK_KINDS, closedTag, linkKindParam, linkTag, openLink } from '../linkKinds'
+import { LINK_KINDS, closedTag, linkKindParam, linkTag, openLink, sourceListingOnly } from '../linkKinds'
 import { atsCookiesOn, atsToast, clearAtsCookies, openPosting, openPostingFromClick } from '../atsEntry'
 import { isShortcut, track } from '../telemetry'
 import { Button, Card, Check as UICheck, CheckGlyph, CopyGlyph, CrossGlyph, Dot, FooterRow, GlyphBadge, HeaderRow, Heading, Helper, IconButton, Input, kb, Label, Link, Menu, MenuItem, Meter, ModalPanel, NavLink, PageTitle, Pill, Row, Rule, ScoreRing, SearchInput, SectionHead, Segmented, Spinner, TableHead, TableRow, Tag, ZOOM_MAX, ZOOM_MIN, ZoomFloater } from '../ui'
@@ -1445,6 +1445,7 @@ export default function V2JobFeed() {
                           {/* the verdict is the segment that gives way: it shrinks (flex-shrink 2, ahead of the salary) to an
                               ellipsis and then to nothing, so the age at the end always stays whole */}
                           {visa && j.h1b_verdict !== 'unknown' && <><span style={{ flex: '0 2 auto', minWidth: 0, letterSpacing: '.04em', color: visa.c, overflow: 'hidden', textOverflow: 'ellipsis' }} title={visa.label}>{visa.label}</span><span style={{ flex: '0 0 auto', color: 'var(--line)' }}>·</span></>}
+                          {sourceListingOnly(j) && <><span title={linkTag(j).title}>{linkTag(j).text}</span><span style={{ color: 'var(--line)' }}>·</span></>}
                           <span style={{ flex: '0 0 auto', color: 'var(--muted)' }} title={timeAgo(j.discovered_at)}>{timeAgo(j.discovered_at).replace(/ ago$/, '')}</span>
                         </div>
                       </div>
@@ -1466,7 +1467,7 @@ export default function V2JobFeed() {
                         <>
                           <div onClick={() => setRowMenu(null)} style={{ position: 'fixed', inset: 0, zIndex: 59 }} />
                           <Menu ariaLabel="Job actions" style={{ position: 'fixed', left: rowMenu.left, top: rowMenu.top, bottom: rowMenu.bottom, zIndex: 60, width: 228 }}>
-                            {[['Mark applied', 'a', () => applyJob(j)], ...closeMenuItems(j), ['Tailor résumé', 't', () => setPicker({ mode: 'tailor', jobs: [j] })], ['Rescore', 'r', () => openRescore(j)], [__DEMO__ ? 'Open posting ↗ · original may have expired' : 'Open posting ↗', 'e', () => openPosting(openLink(j), { tracking: j.link_tracking, toast: pushToast, cleared: atsReadyRef.current === openLink(j) })]].map(([label, key, act]) => (
+                            {[['Mark applied', 'a', () => applyJob(j)], ...closeMenuItems(j), ['Tailor résumé', 't', () => setPicker({ mode: 'tailor', jobs: [j] })], ['Rescore', 'r', () => openRescore(j)], [sourceListingOnly(j) ? 'Open source listing ↗' : __DEMO__ ? 'Open posting ↗ · original may have expired' : 'Open posting ↗', 'e', () => openPosting(openLink(j), { tracking: j.link_tracking, toast: pushToast, cleared: atsReadyRef.current === openLink(j) })]].map(([label, key, act]) => (
                               <MenuItem key={label} hint={key} hintMono onClick={() => { setRowMenu(null); act() }}
                                 style={label === 'Tailor résumé' ? { fontWeight: 600 } : undefined}>{label}</MenuItem>
                             ))}
@@ -1548,7 +1549,7 @@ export default function V2JobFeed() {
                     {/* the employer's own posting when there is one (linkKinds.js openLink), else the job's link */}
                     {closedTag(d) && <span title={closedTag(d).title} onClick={() => setRecheck((n) => n + 1)} style={{ display: 'inline-flex', alignItems: 'center', gap: 6, color: 'var(--dot-bad)', cursor: 'pointer' }}><Dot tone="bad" />{closedTag(d).text}</span>}
                     {linkTag(d) && <Tag title={linkTag(d).title}>{linkTag(d).text}</Tag>}
-                    {openLink(d) && <Button variant="secondary" size="sm" href={openLink(d)} target="_blank" title={openLink(d)} onClick={(e) => { opened(d); openPostingFromClick(e, openLink(d), { tracking: d.link_tracking, toast: pushToast, cleared: atsReadyRef.current === openLink(d) }) }} style={{ height: headOpen ? 36 : 30 }}>Open ↗</Button>}
+                    {openLink(d) && <Button variant="secondary" size="sm" href={openLink(d)} target="_blank" title={openLink(d)} onClick={(e) => { opened(d); openPostingFromClick(e, openLink(d), { tracking: d.link_tracking, toast: pushToast, cleared: atsReadyRef.current === openLink(d) }) }} style={{ height: headOpen ? 36 : 30 }}>{sourceListingOnly(d) ? 'Open source listing' : 'Open'} ↗</Button>}
                     {/* Routed through Button (not hand-drawn) so it reads --btn-shadow/--btn-weight/--btn-primary-bg/-ink
                         and the hover/pressed rules; the style override only restores height/padding/line-height, which track the collapsing header. */}
                     {/* while a tailor runs the button says so and does nothing: `disabled`
@@ -1877,7 +1878,7 @@ export default function V2JobFeed() {
                             {/* round 9: `Button href` renders the real anchor this
                                 needed, on the primary button's own paint (which is
                                 the --accent / --accent-ink pair it drew by hand) */}
-                            <Button size="sm" href={openLink(d)} target="_blank" onClick={(e) => openPostingFromClick(e, openLink(d), { tracking: d.link_tracking, toast: pushToast, cleared: atsReadyRef.current === openLink(d) })} style={{ height: 34 }}>Open in new tab ↗{__DEMO__ ? ' · original may have expired' : ''}</Button>
+                            <Button size="sm" href={openLink(d)} target="_blank" onClick={(e) => openPostingFromClick(e, openLink(d), { tracking: d.link_tracking, toast: pushToast, cleared: atsReadyRef.current === openLink(d) })} style={{ height: 34 }}>{sourceListingOnly(d) ? 'Open source listing' : 'Open in new tab'} ↗{__DEMO__ ? ' · original may have expired' : ''}</Button>
                             {/* ui: keep — h34 to match the native anchor it sits beside (which stays inline) */}
                             {dCached && <Button variant="secondary" size="sm" hover="v2-act" onClick={() => setViewCached(true)} style={{ height: 34 }}>View cached snapshot</Button>}
                           </div>

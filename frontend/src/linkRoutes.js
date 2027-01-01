@@ -7,7 +7,11 @@ const COPY = {
   cleaned: { label: 'Source tags removed', detail: 'The same link without the tags that say where it came from.' },
 }
 
-export function routeCopy(option) {
+export function routeCopy(option, job) {
+  if (job?.source === 'goozali' && ['saved', 'cleaned'].includes(option?.key)) {
+    const copy = COPY[option.key]
+    return { ...copy, label: option.key === 'saved' ? 'Goozali source listing' : 'Goozali source listing without tags' }
+  }
   return COPY[option?.key] || { label: option?.key || 'Link', detail: '' }
 }
 

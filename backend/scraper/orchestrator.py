@@ -220,12 +220,16 @@ def summarize_search_run(label: str, result: dict) -> str:
         for field, label in (("missing_geo", "unmapped omitted"),
                              ("undated", "without a first-seen date skipped"),
                              ("estimated", "with an estimated posting date"),
+                             ("links_backfilled", "employer links recovered"),
+                             ("compact_remaining", "map entries left to check"),
                              ("pending", "pending")):
             count = goozali.get(field) or 0
             if count:
                 notes.append(f"{count} {label}")
         if goozali.get("capped"):
             notes.append("map capped; scan incomplete")
+        if goozali.get("link_backfill_error"):
+            notes.append(f"link backfill paused: {goozali['link_backfill_error']}")
         if notes:
             summary += " · Goozali: " + ", ".join(notes)
     return summary

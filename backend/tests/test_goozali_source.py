@@ -1,13 +1,17 @@
 """Goozali's time window and map coverage, without contacting the website."""
 import asyncio
+import base64
+import struct
 from datetime import datetime, timezone
 from types import SimpleNamespace
+from uuid import UUID
 
 import pytest
 
-from backend.models.db import ScrapeLog, Search
+from backend.models.db import Job, ScrapeLog, Search
 from backend.scraper._shared import job_boards
 from backend.scraper._shared.dedup import make_external_id
+from backend.scraper._shared.urls import outbound_routes
 from backend.scraper.sources import goozali
 
 UTC = timezone.utc
@@ -39,6 +43,95 @@ def search(**kwargs):
 def map_data(*jobs, missing=0):
     return {"markers": [{"jobs": list(jobs)}], "missingGeoCount": missing,
             "capped": False, "totalMatching": len(jobs) + missing}
+
+
+def slim_map(*identifiers):
+    codes = [goozali._slim_job_code(identifier) for identifier in identifiers]
+
+    def packed(fmt, values):
+        return base64.b64encode(struct.pack(f"<{len(values)}{fmt}", *values)).decode()
+
+    count = len(codes)
+    return {
+        "slim": 1, "about": {"missingGeoCount": 2, "totalMatching": count + 2, "capped": False},
+        "companies": [["Acme", None, None, None]], "pins": [["p", 32.1, 34.8, "office", 0, "Tel Aviv", []]],
+        "jobs": {"n": count, "code": packed("I", codes), "pin": packed("H", [0] * count),
+                 "company": packed("H", [0] * count), "bits": packed("B", [1] * count)},
+    }
+
+
+def test_compact_map_rejects_truncated_and_invalid_columns():
+    payload = slim_map(job(1)["id"])
+    payload["jobs"]["pin"] = "AQA="
+    with pytest.raises(goozali.GoozaliError, match="compact map"):
+        goozali._slim_codes(payload)
+    payload["jobs"]["pin"] = ""
+    with pytest.raises(goozali.GoozaliError, match="compact map"):
+        goozali._slim_codes(payload)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("response, message", [
+    ({"status": 429, "data": None}, "HTTP 429"),
+    ({"status": 200, "data": {"rows": [job(2)]}}, "unexpected compact job rows"),
+    ({"status": 200, "data": {"rows": [{}]}}, "invalid compact job rows"),
+])
+async def test_compact_row_hydration_reports_bad_responses(response, message):
+    class RowPage:
+        async def evaluate(self, script, codes):
+            assert codes == [goozali._slim_job_code(job(1)["id"])]
+            return response
+
+    site = goozali._Website(search())
+    site.page = RowPage()
+    with pytest.raises(goozali.GoozaliError, match=message):
+        await site.read_compact_rows([goozali._slim_job_code(job(1)["id"])])
+
+
+@pytest.mark.asyncio
+async def test_compact_scan_resumes_and_keeps_watermark_until_last_batch(test_db, monkeypatch):
+    from backend.scraper import orchestrator
+
+    config = Search(name="Goozali compact", search_mode="goozali", results_wanted=10)
+    test_db.add(config)
+    test_db.commit()
+    items = [dict(job(n), positionLink=f"https://jobs.goozali.com/jobs/{job(n)['id']}")
+             for n in (1, 2)]
+    items[1]["applyUrl"] = "https://careers.example.org/jobs/42"
+    by_code = {goozali._slim_job_code(item["id"]): item for item in items}
+    map_codes = sorted(by_code, reverse=True)
+    monkeypatch.setattr(goozali, "SLIM_SCAN_LIMIT", 1)
+    monkeypatch.setattr(goozali, "_now", lambda: NOW)
+
+    async def fetch_map(self):
+        return slim_map(*(by_code[code]["id"] for code in map_codes)), {}
+
+    async def read_rows(self, codes):
+        return [by_code[code] for code in codes]
+
+    async def detail(self, client, row):
+        row["description"] = "A full description."
+
+    async def no_analysis(*args, **kwargs):
+        return None
+
+    monkeypatch.setattr(goozali._Website, "fetch_map", fetch_map)
+    monkeypatch.setattr(goozali._Website, "read_compact_rows", read_rows)
+    monkeypatch.setattr(goozali._Website, "detail", detail)
+    monkeypatch.setattr(job_boards, "analyze_inline", no_analysis)
+
+    first = await goozali.run(config)
+    entry = first["source_breakdown"]["goozali"]
+    assert first["new_jobs"] == 1
+    assert entry["compact_remaining"] == 1
+    assert "completed_through" not in entry
+    orchestrator._record_search_log(test_db, config, first)
+    second = await goozali.run(config)
+    assert second["new_jobs"] == 1
+    assert second["source_breakdown"]["goozali"]["completed_through"]
+    jobs = {row.title: row for row in test_db.query(Job)}
+    assert jobs["Python Engineer 1"].apply_url is None
+    assert jobs["Python Engineer 2"].apply_url == items[1]["applyUrl"]
 
 
 def test_three_calendar_months_clamps_end_of_month():
@@ -171,6 +264,29 @@ def test_job_detail_rejects_private_and_credentialed_apply_links():
     assert goozali._parse_detail(html)["apply_url"] == "https://careers.example.org/jobs/42"
 
 
+@pytest.mark.parametrize("link, expected", [
+    ("https://careers.example.org/jobs/42", "https://careers.example.org/jobs/42"),
+    ("https://jobs.goozali.com/jobs/42", None),
+    ("https://www.linkedin.com/jobs/view/42", None),
+    ("https://127.1/jobs/42", None),
+    ("https://[broken", None),
+])
+def test_import_captures_a_safe_map_apply_url_without_changing_source_identity(link, expected):
+    item = dict(job(1), applyUrl=link)
+    rows, _ = goozali._map_rows(map_data(item), search(), goozali._three_months_before(NOW), NOW)
+    assert rows[0]["apply_url"] == expected
+    assert rows[0]["url"] == f"https://goozali.com/jobs/{item['id']}"
+
+
+def test_job_details_recognize_apply_now_and_skip_other_job_boards():
+    html = """
+      <div data-job-markdown><a href="https://another.example.org/jobs/42">Apply</a></div>
+      <a href="https://www.linkedin.com/jobs/view/42">Apply</a>
+      <a href="https://careers.example.org/jobs/42"><span>Apply now</span></a>
+    """
+    assert goozali._parse_detail(html)["apply_url"] == "https://careers.example.org/jobs/42"
+
+
 def test_failed_and_partial_scans_do_not_advance_watermark(test_db):
     row = Search(name="Goozali", search_mode="goozali")
     test_db.add(row)
@@ -234,6 +350,96 @@ def test_last_watermark_ignores_logs_of_another_search(test_db):
     assert goozali._last_watermark(test_db, two.id) is None
 
 
+@pytest.mark.asyncio
+async def test_existing_jobs_get_verified_links_in_place_across_incremental_runs(test_db, monkeypatch):
+    from backend.scraper import orchestrator
+
+    config = Search(name="Goozali", search_mode="goozali", results_wanted=10)
+    test_db.add(config)
+    test_db.flush()
+    gone, live = [f"https://goozali.com/jobs/{job(n)['id']}" for n in (1, 2)]
+    old_link = "https://careers.example.org/jobs/old"
+    direct_link = "https://careers.example.org/jobs/42"
+    test_db.add_all([
+        Job(id=UUID(int=1), external_id="gone", source="goozali", title="Python Engineer 1",
+            url=gone, search_id=config.id),
+        Job(id=UUID(int=2), external_id="live", source="goozali", title="Python Engineer 2",
+            url=live, search_id=config.id, status="applied", saved=True, open_state="closed"),
+        Job(external_id="linked", source="goozali", url=live, apply_url=old_link),
+        Job(external_id="other-board", source="indeed", url=live),
+    ])
+    test_db.commit()
+    monkeypatch.setattr(goozali, "LINK_BACKFILL_LIMIT", 1)
+
+    async def fetch_map(self):
+        return map_data(), {}
+
+    async def detail(self, client, row):
+        row["apply_url"] = old_link if row["url"] == gone else direct_link
+
+    async def check_link(url, *, fetch):
+        return ("closed", "404") if url == old_link else ("open", "")
+
+    monkeypatch.setattr(goozali._Website, "fetch_map", fetch_map)
+    monkeypatch.setattr(goozali._Website, "detail", detail)
+    monkeypatch.setattr(goozali, "check_link", check_link)
+
+    first = await goozali.run(config)
+    assert first["source_breakdown"]["goozali"]["links_backfilled"] == 0
+    orchestrator._record_search_log(test_db, config, first)
+    second = await goozali.run(config)
+    assert second["source_breakdown"]["goozali"]["links_backfilled"] == 1
+    test_db.expire_all()
+    jobs = {row.external_id: row for row in test_db.query(Job)}
+    assert jobs["live"].apply_url == direct_link
+    assert jobs["live"].link_kind == "direct"
+    assert outbound_routes(jobs["live"].url, jobs["live"].apply_url)["link"] == direct_link
+    assert jobs["live"].url == live
+    assert jobs["live"].saved and jobs["live"].status == "applied"
+    assert jobs["live"].open_state is None
+    assert jobs["gone"].apply_url is None
+    assert jobs["other-board"].apply_url is None
+    assert jobs["linked"].apply_url == old_link
+
+
+@pytest.mark.asyncio
+async def test_map_link_backfills_a_saved_job_older_than_the_import_window(test_db, monkeypatch):
+    config = Search(name="Goozali", search_mode="goozali", results_wanted=10)
+    test_db.add(config)
+    test_db.flush()
+    link = "https://careers.example.org/jobs/42"
+    item = dict(job(1, created="2026-01-01T00:00:00Z"), applyUrl=link)
+    previous = Job(external_id="saved", source="goozali", title=item["jobTitle"],
+                   url=f"https://goozali.com/jobs/{item['id']}", search_id=config.id,
+                   open_state="closed", open_reason="Closed by you")
+    test_db.add(previous)
+    test_db.commit()
+    monkeypatch.setattr(goozali, "_now", lambda: NOW)
+
+    async def fetch_map(self):
+        return map_data(item), {}
+
+    async def fetch(url):
+        return 200, url, "<h1>Python Engineer 1</h1>"
+
+    monkeypatch.setattr(goozali._Website, "fetch_map", fetch_map)
+    monkeypatch.setattr(goozali, "_fetch", fetch)
+    result = await goozali.run(config)
+    test_db.refresh(previous)
+    assert result["new_jobs"] == 0
+    assert previous.apply_url == link
+    assert previous.open_reason == "Closed by you"
+
+
+@pytest.mark.asyncio
+async def test_application_link_backfill_rejects_redirect_to_careers_index(monkeypatch):
+    async def fetch(url):
+        return 200, "https://careers.example.org/careers/", "<h1>Open roles</h1>"
+
+    monkeypatch.setattr(goozali, "_fetch", fetch)
+    assert await goozali._verify_application_link("https://careers.example.org/our-team/42") is None
+
+
 class FakeResponse:
     def __init__(self, url, status=200, body=None):
         self.url, self.status, self.body = url, status, body
@@ -244,8 +450,9 @@ class FakeResponse:
 
 
 class FakePage:
-    def __init__(self, page_status=200, map_status=200):
+    def __init__(self, page_status=200, map_status=200, compact=False):
         self.page_status, self.map_status = page_status, map_status
+        self.compact = compact
         self.listener = None
 
     def on(self, event, listener):
@@ -258,7 +465,9 @@ class FakePage:
 
     async def goto(self, url, **kwargs):
         if self.page_status == 200:
-            self.listener(FakeResponse("https://goozali.com/api/jobs/map", self.map_status, map_data(job(1))))
+            path = "/api/jobs/map/slim" if self.compact else "/api/jobs/map"
+            data = slim_map(job(1)["id"]) if self.compact else map_data(job(1))
+            self.listener(FakeResponse(f"https://goozali.com{path}", self.map_status, data))
         return FakeResponse("https://goozali.com/he", self.page_status)
 
 
@@ -269,6 +478,12 @@ async def test_reads_website_map_from_the_page_response():
     assert data["markers"][0]["jobs"][0]["id"] == job(1)["id"]
     assert headers["age"] == "0"
     assert page.listener is None
+
+
+@pytest.mark.asyncio
+async def test_reads_compact_map_from_the_page_response():
+    data, _ = await goozali._read_website_map(FakePage(compact=True))
+    assert data["jobs"]["n"] == 1
 
 
 @pytest.mark.asyncio
@@ -363,6 +578,44 @@ async def test_a_valid_posting_without_description_does_not_block_the_backfill()
     row = {"title": "Python Engineer 1", "url": "https://goozali.com/jobs/00000000-0000-4000-8000-000000000001"}
     await site.detail(None, row)
     assert row["description"] == ""
+    assert site.blocked is None
+
+
+@pytest.mark.asyncio
+async def test_structured_employer_link_survives_a_removed_or_blocked_source_page():
+    url = f"https://goozali.com/jobs/{job(1)['id']}"
+    employer = "https://careers.example.org/jobs/42"
+
+    class DetailPage:
+        def __init__(self, status):
+            self.status = status
+
+        async def goto(self, url, **kwargs):
+            return FakeResponse(url, self.status)
+
+    for status in (404, 403):
+        site = goozali._Website(search())
+        site.page = DetailPage(status)
+        row = {"title": "Python Engineer 1", "url": url, "apply_url": employer}
+        await site.detail(None, row)
+        assert row["apply_url"] == employer
+        assert bool(site.blocked) is (status == 403)
+
+
+@pytest.mark.asyncio
+async def test_not_found_page_with_http_200_does_not_block_other_listings():
+    class DetailPage:
+        async def goto(self, url, **kwargs):
+            return FakeResponse(url, 200)
+
+        async def content(self):
+            return "<title>המשרה לא נמצאה | גוזלי</title><h1>הדף לא נמצא</h1>"
+
+    site = goozali._Website(search())
+    site.page = DetailPage()
+    row = {"title": "Python Engineer 1", "url": f"https://goozali.com/jobs/{job(1)['id']}"}
+    with pytest.raises(goozali.ListingGone):
+        await site.detail(None, row)
     assert site.blocked is None
 
 

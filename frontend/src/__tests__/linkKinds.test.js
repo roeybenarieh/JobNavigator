@@ -1,6 +1,6 @@
 // Link kinds (backend scraper/_shared/link_kinds.py) and the still-open marker (still_open.py).
 import { describe, it, expect } from 'vitest'
-import { LINK_KINDS, closedTag, linkKindParam, linkTag, openLink } from '../linkKinds'
+import { LINK_KINDS, closedTag, linkKindParam, linkTag, openLink, sourceListingOnly } from '../linkKinds'
 
 describe('link kinds', () => {
   it('offers Direct and Board link; Easy Apply counts as Direct', () => {
@@ -22,6 +22,16 @@ describe('link kinds', () => {
       .toBe('https://boards.greenhouse.io/a/jobs/2')
     expect(openLink({ url: 'https://www.linkedin.com/jobs/view/1', link: null })).toBe('https://www.linkedin.com/jobs/view/1')
     expect(openLink(null)).toBe('')
+  })
+
+  it('labels Goozali links as source listings only when an employer link is missing', () => {
+    const job = { source: 'goozali', link_kind: 'board', apply_url: null }
+    expect(linkTag(job)?.text).toBe('Source listing only')
+    expect(sourceListingOnly(job)).toBe(true)
+    const direct = { ...job, link_kind: 'direct', apply_url: 'https://company.example/jobs/42' }
+    expect(linkTag(direct)).toBeNull()
+    expect(sourceListingOnly(direct)).toBe(false)
+    expect(sourceListingOnly({ ...job, source: 'linkedin' })).toBe(false)
   })
 })
 
