@@ -85,6 +85,7 @@ export default function ResumeEditor() {
   const [templates, setTemplates] = useState([])
   const [template, setTemplate] = useState('')
   const [format, setFormat] = useState('letter')
+  const [overwriteDownload, setOverwriteDownload] = useState(false)
   const [savedAt, setSavedAt] = useState(null)
   const [saving, setSaving] = useState(false)
   const [pdfUrl, setPdfUrl] = useState(null)
@@ -247,6 +248,7 @@ export default function ResumeEditor() {
     api.get('/settings').then(({ data }) => {
       const v = String(data?.tailor_auto_quick_score ?? 'light').trim().toLowerCase()
       setTailorChain(['off', 'false', 'no', '0'].includes(v) ? null : v === 'full' ? 'full' : 'light')
+      setOverwriteDownload(String(data?.resume_download_overwrite) === 'true')
     }).catch(() => { /* silent: the note falls back to the seeded default */ })
   }, [])
 
@@ -385,6 +387,13 @@ export default function ResumeEditor() {
     })
   }, [doc, id, navigate, pushToast])
 
+  const updateDownloadStem = useCallback((resumeId, stem) => {
+    if (!stem) return
+    setDoc((d) => {
+      if (!d || String(d.id) !== String(resumeId) || d.download_stem === stem) return d
+      return { ...d, download_stem: stem }
+    })
+  }, [])
   // Saves on its own (not through the debounced persist): `persist` keeps one pending patch,
   // so a rename sent through it would replace an unsaved json_data edit.
   // Both setDoc calls check the id: the request can end after the user opens another résumé.
@@ -395,9 +404,13 @@ export default function ResumeEditor() {
     const mine = String(doc.id), prev = doc.name
     const setName = (n) => setDoc((d) => (d && String(d.id) === mine ? { ...d, name: n } : d))
     setName(next)
-    try { await api.patch(`/resumes/${mine}`, { name: next }); setSavedAt(new Date().toISOString()) }
+    try {
+      const { data: saved } = await api.patch(`/resumes/${mine}`, { name: next })
+      updateDownloadStem(mine, saved?.download_stem)
+      setSavedAt(new Date().toISOString())
+    }
     catch (e) { setName(prev); pushToast({ kind: 'error', msg: `Rename failed — ${e.response?.data?.detail || e.message || 'try again'}.` }) }
-  }, [doc, pushToast])
+  }, [doc, pushToast, updateDownloadStem])
   const startRename = () => { setHeadMenu(false); setRenaming(true) }
 
   const goCover = () => { setHeadMenu(false); navigate(`/cover-letters?resume=${id}${doc.job_id ? `&job=${doc.job_id}` : ''}`) }
@@ -419,10 +432,14 @@ export default function ResumeEditor() {
   // QA F7 / R6-01: the patch the timer still owes, so a switch can send it first
   const pendingSave = useRef(null)
   const sendSave = useCallback(async (patch) => {
-    try { await api.patch(`/resumes/${id}`, patch); setSavedAt(new Date().toISOString()) }
+    try {
+      const { data: saved } = await api.patch(`/resumes/${id}`, patch)
+      updateDownloadStem(id, saved?.download_stem)
+      setSavedAt(new Date().toISOString())
+    }
     catch (e) { console.error(e); setSavedAt(null); pushToast({ kind: 'error', msg: `Save failed — your last edit is not stored. ${e.response?.data?.detail || e.message || ''}`.trim() }) }
     setSaving(false)
-  }, [id])  // eslint-disable-line react-hooks/exhaustive-deps
+  }, [id, updateDownloadStem])  // eslint-disable-line react-hooks/exhaustive-deps
   const persist = useCallback((patch) => {
     setSaving(true)
     clearTimeout(saveTimer.current)
@@ -708,7 +725,10 @@ export default function ResumeEditor() {
                   </Menu>
               )}
             </div>}
-            <DownloadMenu id={id} template={template} format={format} beforeDownload={flushSave} onError={(msg) => pushToast({ kind: 'error', msg })} />
+            <DownloadMenu id={id} template={template} format={format} beforeDownload={flushSave}
+              overwrite={overwriteDownload} downloadStem={doc.download_stem}
+              onError={(msg) => pushToast({ kind: 'error', msg })}
+              onNotice={(msg) => pushToast({ spin: false, msg })} />
           </HeaderRow>
           <Surface radius="none" style={{ flex: 1, minHeight: 0, position: 'relative' }}>
             {pdfUrl && <iframe ref={pdfFrame} title="pdf" style={{ width: '100%', height: '100%', border: 'none' }} />}
@@ -741,19 +761,53 @@ export default function ResumeEditor() {
 // than a JSON page in a new tab. The current template and paper ride along, so a fresh
 // pick that the debounced save hasn't stored yet is still what downloads. `beforeDownload`
 // sends an edit the debounced save still owes, so the file has the last keystroke (R30 D-06).
-export function DownloadMenu({ id, template, format, onError, beforeDownload }) {
+export function DownloadMenu({ id, template, format, onError, beforeDownload, overwrite, downloadStem, onNotice }) {
   const [open, setOpen] = useState(false)
   const [busy, setBusy] = useState(false)
   useEscape(() => setOpen(false), open)
+  const canPickFile = typeof window.showSaveFilePicker === 'function'
+  const toggleMenu = async () => {
+    if (open) { setOpen(false); return }
+    // Prepare the latest saved filename before the format click, which must open the picker synchronously.
+    const pending = overwrite && canPickFile && beforeDownload?.()
+    if (pending) {
+      setBusy(true)
+      try { await pending } finally { setBusy(false) }
+    }
+    setOpen(true)
+  }
   const download = async (kind) => {
     setOpen(false); setBusy(true)
     try {
+      let target
+      if (overwrite && !(__DEMO__ && kind === 'pdf')) {
+        if (canPickFile) {
+          try {
+            target = await window.showSaveFilePicker({ suggestedName: `${downloadStem || 'Resume'}.${kind}` })
+          } catch (e) {
+            if (e.name === 'AbortError') return
+            if (e.name !== 'SecurityError') throw e
+          }
+        }
+        if (!target) onNotice?.('The Save dialog is unavailable here. Using a regular download.')
+      }
       await beforeDownload?.()
       const r = await api.get(`/resumes/${id}/${kind}`, { responseType: 'blob', params: { template, format } })
       track('resume_exported', { format: kind, template })
       if (__DEMO__ && kind === 'pdf') {   // the demo prints the rendered template through the browser
         const { printHtml, blobText } = await loadDemo('pdf.js')
         await printHtml(await blobText(r.data)); return
+      }
+      if (target) {
+        const writable = await target.createWritable()
+        try {
+          await writable.write(r.data)
+          await writable.close()
+        } catch (e) {
+          await writable.abort().catch(() => {})
+          throw e
+        }
+        return
       }
       const url = URL.createObjectURL(r.data)
       const a = document.createElement('a')
@@ -769,7 +823,7 @@ export function DownloadMenu({ id, template, format, onError, beforeDownload }) 
   // Overrides keep the toolbar's own 29px height and 12px label.
   return (
     <div style={{ position: 'relative', flex: '0 0 auto', marginLeft: 'auto' }}>
-      <Button size="sm" busy={busy} ariaHaspopup="menu" ariaExpanded={open} onClick={() => setOpen((v) => !v)}
+      <Button size="sm" busy={busy} ariaHaspopup="menu" ariaExpanded={open} onClick={toggleMenu}
         style={{ minWidth: 0, height: 29, gap: 6, fontSize: 12 }}>↓ Download</Button>
       {open && (
         <Menu ariaLabel="Download résumé" onDismiss={() => setOpen(false)}

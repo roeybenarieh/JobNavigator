@@ -23,7 +23,10 @@ describe('DownloadMenu', () => {
     globalThis.URL.revokeObjectURL = vi.fn()
     vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function () { saved.push(this.download) })
   })
-  afterEach(() => vi.restoreAllMocks())
+  afterEach(() => {
+    vi.restoreAllMocks()
+    vi.unstubAllGlobals()
+  })
 
   it('starts closed, with a menu-popup button', () => {
     render(<DownloadMenu {...props} />)
@@ -60,6 +63,44 @@ describe('DownloadMenu', () => {
     fireEvent.click(screen.getByText('PDF'))
     await waitFor(() => expect(saved).toEqual(['Resume.pdf']))
     expect(get.mock.calls[0][0]).toBe('/resumes/r1/pdf')
+  })
+
+  it.each([['PDF', 'pdf'], ['Word', 'docx']])('saves %s through the picker when overwrite is enabled', async (label, extension) => {
+    const blob = new Blob(['new résumé'])
+    const writable = { write: vi.fn(), close: vi.fn() }
+    const picker = vi.fn().mockResolvedValue({ createWritable: async () => writable })
+    vi.stubGlobal('showSaveFilePicker', picker)
+    get.mockResolvedValue({ data: blob, headers: {} })
+    render(<DownloadMenu {...props} overwrite downloadStem="José_Resume" />)
+    fireEvent.click(screen.getByRole('button', { name: /Download/ }))
+    fireEvent.click(screen.getByText(label))
+    expect(picker).toHaveBeenCalledWith(expect.objectContaining({ suggestedName: `José_Resume.${extension}` }))
+    await waitFor(() => expect(writable.close).toHaveBeenCalled())
+    expect(writable.write).toHaveBeenCalledWith(blob)
+    expect(saved).toEqual([])
+  })
+
+  it('canceling the picker does not fetch or download a file', async () => {
+    vi.stubGlobal('showSaveFilePicker', vi.fn().mockRejectedValue(new DOMException('Canceled', 'AbortError')))
+    const onError = vi.fn()
+    render(<DownloadMenu {...props} overwrite downloadStem="Resume" onError={onError} />)
+    fireEvent.click(screen.getByRole('button', { name: /Download/ }))
+    fireEvent.click(screen.getByText('PDF'))
+    await waitFor(() => expect(screen.getByRole('button', { name: /Download/ }).hasAttribute('aria-busy')).toBe(false))
+    expect(get).not.toHaveBeenCalled()
+    expect(saved).toEqual([])
+    expect(onError).not.toHaveBeenCalled()
+  })
+
+  it('explains the fallback when the picker is unavailable', async () => {
+    vi.stubGlobal('showSaveFilePicker', undefined)
+    get.mockResolvedValue({ data: new Blob(['%PDF']), headers: {} })
+    const onNotice = vi.fn()
+    render(<DownloadMenu {...props} overwrite downloadStem="Resume" onNotice={onNotice} />)
+    fireEvent.click(screen.getByRole('button', { name: /Download/ }))
+    fireEvent.click(screen.getByText('PDF'))
+    await waitFor(() => expect(saved).toEqual(['Resume.pdf']))
+    expect(onNotice).toHaveBeenCalledWith(expect.stringMatching(/Save dialog/))
   })
 
   it('a non-ASCII name downloads under its UTF-8 filename*, not the ASCII fallback', async () => {

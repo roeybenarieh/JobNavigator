@@ -1235,7 +1235,7 @@ def get_resume(resume_id: str, db: Session = Depends(get_db)):
     resume = db.query(Resume).filter(Resume.id == resume_id).first()
     if not resume:
         raise HTTPException(status_code=404, detail="Resume not found")
-    return _resume_to_dict(resume, include_json_data=True)
+    return _resume_editor_dict(db, resume)
 
 
 @router.patch("/{resume_id}")
@@ -1273,7 +1273,7 @@ def update_resume(resume_id: str, body: dict, db: Session = Depends(get_db)):
     resume.updated_at = utcnow()
     db.commit()
     db.refresh(resume)
-    return _resume_to_dict(resume, include_json_data=True)
+    return _resume_editor_dict(db, resume)
 
 
 @router.delete("/{resume_id}")
@@ -1513,6 +1513,13 @@ def _safe_filename_stem(stem: str) -> str:
     stem = re.sub(r'[\\/:*?<>|"\x00-\x1f\x7f]', "_", stem or "")
     stem = re.sub(r"\.{2,}", "_", stem).strip(" ._")
     return stem[:FILENAME_STEM_MAX].rstrip(" ._") or "Resume"
+
+
+def _resume_editor_dict(db: Session, resume: Resume) -> dict:
+    result = _resume_to_dict(resume, include_json_data=True)
+    # The save dialog needs the suggested name before it requests the export.
+    result["download_stem"] = _safe_filename_stem(_resume_download_name(db, resume))
+    return result
 
 
 def _content_disposition(stem: str, ext: str) -> str:

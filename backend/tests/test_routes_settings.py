@@ -38,3 +38,15 @@ def test_patch_settings_no_warnings_on_clean_reconfig(api_client, test_db):
     data = resp.json()
     warnings = data.get("warnings") or []
     assert warnings == []
+
+
+def test_resume_download_overwrite_defaults_off_and_can_be_saved(api_client, test_db):
+    _seed_first_run(test_db)
+    key = "resume_download_overwrite"
+    assert api_client.get("/api/settings/defaults").json()[key] == "false"
+
+    assert api_client.patch("/api/settings", json={key: "true"}).status_code == 200
+    assert api_client.get("/api/settings").json()[key] is True
+
+    assert api_client.patch("/api/settings", json={key: "false"}).status_code == 200
+    assert api_client.get("/api/settings").json()[key] is False

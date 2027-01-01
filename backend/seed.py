@@ -32,6 +32,7 @@ DEFAULT_SETTINGS = {
     "proxy_url": ("", "Optional rotating proxy for scraping"),
     "dashboard_api_key": ("", "Dashboard password — changeable from dashboard"),
     "resume_download_name": ("", "Static file name for downloaded résumés, without extension. Empty = {Name}_{Type}_Resume_{number}"),
+    "resume_download_overwrite": ("false", "Offer a save dialog to replace an existing résumé PDF or Word file"),
     "default_resume_id": ("", "Default base Resume ID used for scoring when no company-level Resumes are configured"),
     "company_exclude_global": (json.dumps([]), "Global company ignore list — applies to all searches"),
     "title_exclude_global": (json.dumps([]), "Global title exclude keywords — applies to all searches and companies"),
