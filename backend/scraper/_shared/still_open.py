@@ -14,6 +14,7 @@ A check never deletes a job or changes its status or an application.
 import json
 import re
 from datetime import datetime, timedelta, timezone
+from html.parser import HTMLParser
 from urllib.parse import parse_qs, urlparse
 
 from backend.scraper._shared.postings import posting_key
@@ -30,6 +31,7 @@ CLOSED_PHRASES = (
     "position is closed", "this job has expired", "job posting has expired", "this job is closed",
     "the job you are looking for is no longer", "this posting is no longer", "no longer open for applications",
     "job is no longer open", "this requisition is no longer", "job not found",
+    "המשרה לא נמצאה",
 )
 _UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130 Safari/537.36"
 # A browser's request headers: Meta answers 400 to a request without Accept-Language and the
@@ -38,9 +40,77 @@ _HEADERS = {"User-Agent": _UA, "Accept": "text/html,application/xhtml+xml,applic
             "Accept-Language": "en-US,en;q=0.9", "Sec-Fetch-Dest": "document", "Sec-Fetch-Mode": "navigate",
             "Sec-Fetch-Site": "none", "Sec-Fetch-User": "?1", "Upgrade-Insecure-Requests": "1"}
 _TAG = re.compile(r"<[^>]+>")
-# Scripts, styles and templates hold a site's UI strings (Dayforce ships "This job is no longer
-# accepting applications" on every page): only the visible text counts.
 _HIDDEN = re.compile(r"<(script|style|template|noscript)\b[^>]*>.*?</\1\s*>", re.S | re.I)
+# Match a statement about a posting, not a standalone word such as "closed" in a job description.
+_CLOSURE = re.compile(
+    r"\b(?:this|the|your)\s+(?:job|position|role|posting|vacancy)"
+    r"(?:\s+(?:you(?:'re| are)\s+(?:looking|searching)\s+for))?"
+    r"\s+(?:(?:is|was|has been|may have been)\s+)"
+    r"(?:either\s+)?(?:unavailable|closed|filled|expired|"
+    r"no longer\s+(?:active|open|available|accepting applications|exists))\b",
+    re.I,
+)
+_BLOCK = {"p", "div", "section", "article", "main", "h1", "h2", "h3", "li", "br"}
+_IGNORE = {"script", "style", "template", "noscript", "nav", "footer", "aside", "head"}
+_RELATED = re.compile(r"\b(?:related|recommended|similar)[-_ ](?:jobs|roles|positions)\b", re.I)
+
+
+class _PageText(HTMLParser):
+    """Collect visible posting text, excluding navigation and related-job sections."""
+
+    def __init__(self):
+        super().__init__(convert_charrefs=True)
+        self.parts = []
+        self.stack = []
+        self.ignored = 0
+        self.has_heading = False
+        self.action_depth = 0
+        self.actions = []
+
+    def handle_starttag(self, tag, attrs):
+        attrs = dict(attrs)
+        ignored = (tag in _IGNORE or "hidden" in attrs or attrs.get("aria-hidden") == "true"
+                   or bool(re.search(r"(?:display\s*:\s*none|visibility\s*:\s*hidden)", attrs.get("style") or "", re.I))
+                   or bool(_RELATED.search(" ".join((attrs.get("class") or "", attrs.get("id") or "")))))
+        if tag not in {"br", "img", "input", "meta", "link", "hr", "source", "wbr"}:
+            self.stack.append((tag, ignored))
+            self.ignored += int(ignored)
+        if self.ignored:
+            return
+        if tag in _BLOCK:
+            self.parts.append("\n")
+        if tag == "h1":
+            self.has_heading = True
+        if tag in {"a", "button"}:
+            self.action_depth += 1
+
+    def handle_endtag(self, tag):
+        if not self.ignored and tag in {"a", "button"} and self.action_depth:
+            self.action_depth -= 1
+        if not self.ignored and tag in _BLOCK:
+            self.parts.append("\n")
+        for i in range(len(self.stack) - 1, -1, -1):
+            if self.stack[i][0] == tag:
+                self.ignored -= sum(ignored for _, ignored in self.stack[i:])
+                del self.stack[i:]
+                break
+
+    def handle_data(self, data):
+        if not self.ignored:
+            self.parts.append(data)
+            if self.action_depth:
+                self.actions.append(data)
+
+
+def _generic_careers_redirect(url, final):
+    """A specific path redirected to its own generic careers listing."""
+    before, after = urlparse(url), urlparse(final)
+    if (before.hostname or "").removeprefix("www.") != (after.hostname or "").removeprefix("www."):
+        return False
+    if after.query:
+        return False  # The destination may identify the posting in its query string.
+    old, new = before.path.rstrip("/").lower(), after.path.rstrip("/").lower()
+    return bool(new and old.startswith(new + "/") and new.rsplit("/", 1)[-1] in {"careers", "jobs", "positions"})
 
 
 async def _fetch(url):
@@ -171,11 +241,23 @@ async def check_link(url, fetch=None):
             and posting_id.lower() not in final.lower()):
         p = urlparse(final)
         return CLOSED, f"redirected to {(p.hostname or '').removeprefix('www.')}{p.path}"
-    page = " ".join(_TAG.sub(" ", _HIDDEN.sub(" ", text or "")).lower().split())
-    for phrase in CLOSED_PHRASES:
-        if phrase in page:
-            return CLOSED, f"the page says “{phrase}”"
-    return OPEN, ""
+    if final and _generic_careers_redirect(url, final):
+        p = urlparse(final)
+        return CLOSED, f"redirected to {(p.hostname or '').removeprefix('www.')}{p.path}"
+    parsed = _PageText()
+    parsed.feed(text or "")
+    for line in "".join(parsed.parts).splitlines():
+        line = " ".join(line.lower().split())
+        for phrase in CLOSED_PHRASES:
+            if phrase in line:
+                return CLOSED, f"the page says “{phrase}”"
+        match = _CLOSURE.search(line)
+        if match:
+            return CLOSED, f"the page says “{match.group(0)}”"
+    if parsed.has_heading and re.search(r"\bapply(?:\s+(?:now|for (?:this|the) (?:job|position|role)))?\b",
+                                        " ".join(parsed.actions), re.I):
+        return OPEN, ""
+    return UNKNOWN, "the page does not clearly show whether the posting is open"
 
 
 def _as_dict(job) -> dict:

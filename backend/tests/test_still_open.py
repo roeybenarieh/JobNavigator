@@ -83,7 +83,7 @@ async def test_a_redirect_off_the_posting_is_closed():
 @pytest.mark.asyncio
 async def test_a_redirect_to_the_same_posting_is_open():
     url = "https://www.amazon.jobs/de/jobs/10566262/sr-pm"
-    (state, _), _ = await check(url, {url: (200, "https://www.amazon.jobs/en/jobs/10566262/sr-pm", "<h1>Sr PM</h1>")})
+    (state, _), _ = await check(url, {url: (200, "https://www.amazon.jobs/en/jobs/10566262/sr-pm", "<h1>Sr PM</h1><a href='/apply'>Apply now</a>")})
     assert state == "open"
 
 
@@ -92,6 +92,79 @@ async def test_a_closed_phrase_on_the_page_is_closed():
     url = "https://cursor.com/careers/gtm"
     (state, reason), _ = await check(url, {url: (200, url, "<div>Sorry, this job is no longer available.</div>")})
     assert state == "closed" and "no longer available" in reason
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("notice", [
+    "This position is no longer active",
+    "This position is no longer open",
+    "The position may have been closed or the link is incorrect.",
+    "Unfortunately, the role you're searching for is either unavailable or no longer exists.",
+    "This vacancy has been filled",
+])
+async def test_contextual_closure_notices_on_successful_pages(notice):
+    url = "https://example.com/careers/engineer"
+    (state, reason), _ = await check(url, {url: (200, url, f"<main><h1>{notice}</h1></main>")})
+    assert state == "closed" and reason
+
+
+@pytest.mark.asyncio
+async def test_hebrew_job_not_found_page_is_closed():
+    url = "https://goozali.com/jobs/b9f38653-5eb7-423e-bd3b-4f03a02eb6ef"
+    final = "https://goozali.com/he/jobs/b9f38653-5eb7-423e-bd3b-4f03a02eb6ef"
+    page = "<html lang='he'><main><h1>המשרה לא נמצאה | גוזלי</h1></main></html>"
+    (state, reason), _ = await check(url, {url: (200, final, page)})
+    assert state == "closed" and "המשרה לא נמצאה" in reason
+
+
+@pytest.mark.asyncio
+async def test_hebrew_open_job_is_not_closed():
+    url = "https://example.com/jobs/123"
+    page = "<html lang='he'><h1>מפתח תוכנה</h1><a href='/apply'>Apply now</a></html>"
+    (state, _), _ = await check(url, {url: (200, url, page)})
+    assert state == "open"
+
+
+@pytest.mark.asyncio
+async def test_an_unrecognized_page_or_app_shell_is_unknown():
+    url = "https://example.com/careers/engineer"
+    (state, _), _ = await check(url, {url: (200, url, "<html><div id='app'></div></html>")})
+    assert state == "unknown"
+
+
+@pytest.mark.asyncio
+async def test_generic_careers_redirect_without_posting_key_is_not_open():
+    url = "https://example.com/careers/senior-engineer"
+    (state, _), _ = await check(url, {url: (200, "https://example.com/careers/", "<h1>Careers</h1>")})
+    assert state == "closed"
+
+
+@pytest.mark.asyncio
+async def test_a_careers_redirect_with_a_query_is_not_assumed_closed():
+    url = "https://example.com/careers/senior-engineer"
+    final = "https://example.com/careers?job=senior-engineer"
+    (state, _), _ = await check(url, {url: (200, final, "<h1>Senior Engineer</h1><a href='/apply'>Apply now</a>")})
+    assert state == "open"
+
+
+@pytest.mark.asyncio
+async def test_an_open_posting_does_not_match_unrelated_closure_words():
+    url = "https://example.com/careers/engineer"
+    page = "<h1>Software Engineer</h1><p>You'll investigate closed incidents.</p><a href='/apply'>Apply now</a>"
+    (state, _), _ = await check(url, {url: (200, url, page)})
+    assert state == "open"
+
+
+@pytest.mark.asyncio
+async def test_active_position_and_related_or_hidden_notices_do_not_close_it():
+    url = "https://example.com/careers/engineer"
+    page = ("<h1>Software Engineer</h1><p>This position is active and open.</p>"
+            "<div style='display: none'>This position is closed</div>"
+            "<aside>This position is no longer active</aside>"
+            "<div class='related-jobs'>This position is no longer available</div>"
+            "<a href='/apply'>Apply now</a>")
+    (state, _), _ = await check(url, {url: (200, url, page)})
+    assert state == "open"
 
 
 @pytest.mark.asyncio
@@ -107,7 +180,7 @@ async def test_a_bot_wall_or_an_error_is_unknown():
 @pytest.mark.asyncio
 async def test_an_ordinary_open_page_is_open():
     url = "https://cursor.com/careers/gtm"
-    (state, _), _ = await check(url, {url: (200, url, "<h1>GTM Systems</h1><p>Apply now</p>")})
+    (state, _), _ = await check(url, {url: (200, url, "<h1>GTM Systems</h1><a href='/apply'>Apply now</a>")})
     assert state == "open"
 
 
@@ -165,7 +238,7 @@ async def test_a_company_site_keyed_by_workday_numbers_is_checked_by_its_page():
     """Bank of America's site shows Workday numbers (workday:ghr:<n>) but is not Workday: its
     page is checked, not a Workday API address built from it."""
     url = "https://careers.bankofamerica.com/en-us/job-detail/26036109/data-support-manager"
-    (state, _), calls = await check(url, {url: (200, url, "<h1>Data Support Manager</h1>")})
+    (state, _), calls = await check(url, {url: (200, url, "<h1>Data Support Manager</h1><a href='/apply'>Apply now</a>")})
     assert state == "open" and calls == [url]
 
 
@@ -175,7 +248,7 @@ async def test_a_phrase_inside_a_script_is_not_the_page_saying_it():
     on every page, open or closed; only the visible text counts."""
     url = "https://jobs.dayforcehcm.com/kiddeglobal/CANDIDATEPORTAL/jobs/3670"
     page = ('<script id="__NEXT_DATA__">{"applyJobUnavailable":"This job is no longer accepting applications."}</script>'
-            '<style>.x{content:"position has been filled"}</style><h1>Product Manager</h1>')
+            '<style>.x{content:"position has been filled"}</style><h1>Product Manager</h1><a href="/apply">Apply now</a>')
     (state, _), _ = await check(url, {url: (200, url, page)})
     assert state == "open"
 
@@ -186,7 +259,7 @@ async def test_a_phrase_inside_a_script_is_not_the_page_saying_it():
 async def test_a_myworkdaysite_link_is_checked_by_its_page():
     """Review #1: wd1.myworkdaysite.com/recruiting/<tenant>/<site>/job/... is not parsed for the job API."""
     url = "https://wd1.myworkdaysite.com/en-US/recruiting/snapchat/snap/job/Los-Angeles/Senior_R0045568"
-    (state, _), calls = await check(url, {url: (200, url, "<h1>Senior</h1>")})
+    (state, _), calls = await check(url, {url: (200, url, "<h1>Senior</h1><a href='/apply'>Apply now</a>")})
     assert state == "open" and calls == [url]
 
 
@@ -222,7 +295,7 @@ async def test_a_redirect_that_keeps_the_job_id_is_open():
     """Review #6: ?gh_jid=123 -> /jobs/123-title loses the key but not the posting."""
     url = "https://www.acme.com/careers?gh_jid=4012345"
     final = "https://www.acme.com/jobs/4012345-product-manager"
-    (state, _), _ = await check(url, {url: (200, final, "<h1>PM</h1>")})
+    (state, _), _ = await check(url, {url: (200, final, "<h1>PM</h1><a href='/apply'>Apply now</a>")})
     assert state == "open"
 
 
